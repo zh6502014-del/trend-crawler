@@ -164,8 +164,35 @@ Massive 的報酬率包含股票分割調整、不包含股息；Yahoo 選項包
 
 ```
 supabase/schema.sql          資料表、檢視、權限（預設私有）
+crawler/macro.py             市場情緒分頁的爬蟲（VIX、黃金、匯率、全球指數）
+docs/macro.js                市場情緒分頁（卡片與圖表）
 crawler/                     config 門檻 · universe · prices · fundamentals · attention · score · formc · run
 .github/workflows/daily.yml  排程、失敗通知、心跳
 docs/                        index.html · style.css · app.js · config.js
 tests/test_core.py           離線測試
 ```
+
+## 市場情緒分頁（恐慌指數、全球股市、黃金與匯率）
+
+儀表板最上層「美股／台股／市場情緒」的第三個分頁，全部放在同一頁：① VIX、台灣 VIX、加密貨幣恐慌貪婪；② 名目 GDP 前五大經濟體的主要股市指數（S&P 500、上證綜合、DAX、日經 225、Nifty 50）加上台灣加權指數對照（名單在 `crawler/macro.py` 的 `INDICES`，另需同步 `docs/macro.js` 的 `DEFS` 與 `SECTIONS`）；③ 國際金價、美元兌台幣、台幣金價（每台錢，由前兩者換算的理論值）。顏色：台灣項目（加權指數、台幣金價）紅漲綠跌，其他國際慣例；恐慌類讀數不用漲跌色。
+
+- 資料表：`macro_series`、`macro_status`。**上線前先在 Supabase 依序執行** `supabase/migrations/20261215_macro_series.sql`、`20261216_alert_level.sql`（`schema.sql` 已包含同內容，可重複執行）。
+- 爬蟲：`python -m crawler.macro`，workflow `macro-crawl.yml` 每天 23:30（台北）執行，也可手動執行。每個來源各自容錯，失敗會寫進 `macro_status`、前台「資料來源與狀態」會標出，並開一則 `crawler-failure` issue。沒啟用的來源只標「未啟用」，不算失敗。
+- LINE：每日摘要在已有其他內容時多一行「市場溫度」（不會單獨觸發推播）；可設提醒，例如 `提醒 VIX>30`、`提醒 台灣VIX>25`、`提醒 FNG<25`，刪除用 `刪提醒 VIX`。須先執行 `20261216_alert_level.sql` 並重新部署 line-webhook。
+
+### 資料來源與授權（只用免費來源；不會也不應使用任何付費資料）
+
+此表是依各來源公開條款整理，不是法律意見；條款會變，請以官方頁面為準。專案是個人研究用途、儀表板需登入。**不要把資料公開轉散布或商用。**
+
+| 項目 | 來源 | 費用／條件 |
+| --- | --- | --- |
+| VIX、美元兌台幣、S&P 500、日經 225 | FRED 官方 API（聖路易聯儲） | 免費，需申請免費 `FRED_API_KEY`（設為 Actions Secret）。FRED 說明這些資料有第三方版權，個人非商業使用可以，要轉作他用須向版權方取得許可 |
+| 台灣 VIX | 期交所網站 | 免費公開頁面，每日一次讀取；編製公式由 S&P/CBOE 授權期交所，請勿轉散布 |
+| 台灣加權指數 | 專案自己每天存的證交所資料 | 免費；證交所 OpenAPI 屬政府資料開放授權條款（需標示出處） |
+| 加密貨幣恐慌貪婪 | alternative.me API | 免費；顯示資料處要標示來源（頁面已標示並連結） |
+| 國際金價、上證、DAX、Nifty | 只有 Yahoo Finance（yfinance）可抓 | **預設關閉**。yfinance 聲明僅供個人研究，Yahoo 條款限制自動化抓取。要用須自行設 Repository Variable `MACRO_ALLOW_YAHOO=1` 並自負風險；不開則這四項顯示「來源未啟用」 |
+| 美股價格 | Massive（原 Polygon）免費 Basic 方案 | 只能用免費方案（約 2 年日線、每分鐘 5 次）。若你的金鑰是付費方案請改回免費或移除 |
+| 美股申報 | SEC EDGAR | 免費；須在 `SEC_USER_AGENT` 填聯絡資訊，且每秒不超過 10 次 |
+| AI 解讀 | Gemini（選配） | 預設關閉（`LINE_AI_ENABLED=0`）；啟用前確認專案沒綁計費 |
+
+- 測試：`tests/test_macro.py`、`tests/test_digest_macro.py`、`tests/macro.test.cjs`、`tests/line_webhook.test.mjs`。

@@ -282,12 +282,43 @@ grant select on public.fundraise_updates to authenticated;
 grant all on public.fundraise_updates to service_role;
 
 -- ── LINE alerts: "提醒 NRXS 分數>70". One-shot; the daily digest fires and disarms them. Only the owner's bot (service role) touches it. ──
-create table if not exists public.user_alerts (id bigint generated always as identity primary key, user_id uuid not null, ticker text not null, metric text not null check (metric in ('score','rank')), op text not null check (op in ('>','>=','<','<=')), value numeric not null, created_at timestamptz default now(), fired_at timestamptz);
+create table if not exists public.user_alerts (id bigint generated always as identity primary key, user_id uuid not null, ticker text not null, metric text not null check (metric in ('score','rank','level')), op text not null check (op in ('>','>=','<','<=')), value numeric not null, created_at timestamptz default now(), fired_at timestamptz);
 alter table public.user_alerts enable row level security;
 drop policy if exists own_rows on public.user_alerts;
 create policy own_rows on public.user_alerts for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
 grant select, insert, update, delete on public.user_alerts to authenticated;
 grant all on public.user_alerts to service_role;
+
+-- ── 市場情緒分頁（同 migrations/20261215_macro_series.sql）──
+create table if not exists public.macro_series (
+  series_id text not null,
+  as_of     date not null,
+  value     double precision not null,
+  label     text,
+  primary key (series_id, as_of)
+);
+alter table public.macro_series enable row level security;
+drop policy if exists read_authenticated on public.macro_series;
+create policy read_authenticated on public.macro_series for select to authenticated using (true);
+grant select on public.macro_series to authenticated;
+grant all on public.macro_series to service_role;
+create table if not exists public.macro_status (
+  series_id     text primary key,
+  source        text,
+  latest_as_of  date,
+  last_ok_at    timestamptz,
+  last_error    text,
+  updated_at    timestamptz not null default now()
+);
+alter table public.macro_status enable row level security;
+drop policy if exists read_authenticated on public.macro_status;
+create policy read_authenticated on public.macro_status for select to authenticated using (true);
+grant select on public.macro_status to authenticated;
+grant all on public.macro_status to service_role;
+
+-- ── 市場情緒提醒（同 migrations/20261216_alert_level.sql）：舊資料庫的 user_alerts 要放行 metric = 'level'
+alter table public.user_alerts drop constraint if exists user_alerts_metric_check;
+alter table public.user_alerts add constraint user_alerts_metric_check check (metric in ('score','rank','level'));
 
 -- Existing installations: run this whole file once before deploying the new crawler.
 -- Existing history and read policies are preserved. The board becomes visible after

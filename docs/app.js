@@ -73,7 +73,7 @@
   const textFilters = ['q', 'sector', 'rq', 'portal', 'tq', 'tsector', 'view'];
   const boolFilters = ['hideRisk', 'ropen', 'onlyNew', 'smartOnly', 'watchOnly', 'soon', 'tgrow', 'ttpex', 'tinst'];
   const numberFilters = { minScore: 80, maxCap: Number.MAX_SAFE_INTEGER, minStreak: 100, tmin: 60 };
-  const tabs = ['research', 'main', 'watch', 'raise', 'heat', 'report', 'tw', 'twwatch', 'twheat', 'twreport', 'twresearch'];
+  const tabs = ['research', 'main', 'watch', 'raise', 'heat', 'report', 'tw', 'twwatch', 'twheat', 'twreport', 'twresearch', 'macro'];
   const isTaiwan = () => state.tab.startsWith('tw');
   function saveFilters() {
     store.set(filterKey, Object.fromEntries(['tab', ...textFilters, ...boolFilters, ...Object.keys(numberFilters)].map((k) => [k, state[k]])));
@@ -204,6 +204,7 @@
   }
 
   async function loadBoard(sb) {
+    globalThis.Macro?.invalidate();
     // A publication may change while pages are loading. Retry instead of mixing batches.
     for (let attempt = 0; attempt < 3; attempt++) {
       const rows = await pageAll((a, b) => sb.from('latest_board').select('*')
@@ -504,19 +505,22 @@
   function setMarket(m) {
     state.market = m;
     $$('#market button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.market === m)));
-    $('#tabs-us').hidden = m === 'tw';
+    $('#tabs-us').hidden = m !== 'us';
     $('#tabs-tw').hidden = m !== 'tw';
-    if (m === 'tw') { if (!['tw', 'twwatch', 'twheat', 'twreport', 'twresearch'].includes(state.tab)) state.lastUs = state.tab; setTab(state.twTab || 'tw'); } else setTab(state.lastUs || 'main');
+    const twTabs = ['tw', 'twwatch', 'twheat', 'twreport', 'twresearch'];
+    if (m === 'macro') { if (!twTabs.includes(state.tab) && state.tab !== 'macro') state.lastUs = state.tab; setTab('macro'); return; }
+    if (m === 'tw') { if (!twTabs.includes(state.tab) && state.tab !== 'macro') state.lastUs = state.tab; setTab(state.twTab || 'tw'); } else setTab(state.lastUs || 'main');
   }
 
   function setTab(tab) {
     state.tab = tab;
     state.reportRequest++;
     state.repChart?.destroy(); state.repChart = null;
-    const market = isTaiwan() ? 'tw' : 'us';
+    const market = tab === 'macro' ? 'macro' : isTaiwan() ? 'tw' : 'us';
     state.market = market;
+    if (tab !== 'macro') globalThis.Macro?.destroy();
     $$('#market button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.market === market)));
-    $('#tabs-us').hidden = market === 'tw';
+    $('#tabs-us').hidden = market !== 'us';
     $('#tabs-tw').hidden = market !== 'tw';
     saveFilters();
     renderStatus();
@@ -524,7 +528,10 @@
     if (['tw', 'twwatch', 'twheat', 'twreport', 'twresearch'].includes(tab)) state.twTab = tab;
     const research = tab === 'research' || tab === 'twresearch';
     $('#research').hidden = !research;
-    const rep = research || ['report', 'heat', 'twreport', 'twheat'].includes(tab);
+    const macro = tab === 'macro';
+    $('#macro').hidden = !macro;
+    $('#source-details').hidden = macro;
+    const rep = research || macro || ['report', 'heat', 'twreport', 'twheat'].includes(tab);
     $('#filter-toggle').hidden = rep;
     const raise = tab === 'raise';
     const tw = tab === 'tw' || tab === 'twwatch';
@@ -534,6 +541,7 @@
     $('#count').hidden = rep;
     if (rep) {
       ['#filters-stock', '#filters-raise', '#views', '#quality', '#legend-stock', '#legend-raise', '#legend-tw', '#tbl-tw', '#filters-tw'].forEach((q) => { $(q).hidden = true; });
+      if (macro) { $('#banner').hidden = true; $('#status').hidden = true; globalThis.Macro?.render($('#macro'), state.sb); return; }
       if (research) {
         const twMarket = tab === 'twresearch';
         state.refreshResearch = Research.renderRadar($('#research'), twMarket ? state.tw || [] : state.rows, twMarket ? 'tw' : 'us', d => {
@@ -647,7 +655,7 @@
   function applyFilters() {
     saveFilters();
     if (isTaiwan()) { applyTwFilters(); return; }
-    if (['report', 'heat'].includes(state.tab)) return;
+    if (['report', 'heat', 'macro'].includes(state.tab)) return;
     if (state.tab === 'raise') {
       if (!state.raiseReady) return;
       const q = state.rq.trim().toLowerCase();

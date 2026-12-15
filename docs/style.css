@@ -455,3 +455,55 @@ select.field option { color: #131a2f; background: #fff; }
 
 .compare { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--hair); border-radius: 12px; }
 .compare p { margin: 6px 0 0; font-size: 13px; }
+
+/* ── 市場情緒分頁 ── */
+.macro-panel { border-radius: var(--r-panel); padding: 20px; }
+.macro-panel h2 { font-size: 20px; }
+.macro-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; position: sticky; top: 76px; z-index: 5; padding: 8px 0; margin: -8px 0 4px; background: var(--glass-strong); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.macro-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px; }
+.macro-bar .seg button { padding: 6px 12px; }
+.mc-today { margin: 8px 0 4px; padding: 10px 14px; border: 1px solid var(--hair); border-radius: 12px; background: var(--glass); font-size: 14px; overflow-wrap: anywhere; }
+.mc-section { margin-top: 26px; }
+.mc-section h3 { font-size: 16px; margin-bottom: 10px; }
+.mc-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.mc-card { border: 1px solid var(--hair); border-radius: 14px; padding: 12px 14px; background: var(--glass); display: grid; gap: 3px; align-content: start; min-width: 0; }
+.mc-card.stale { border-style: dashed; }
+.mc-name { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mc-flag { font-style: normal; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); }
+.mc-tag { font-size: 11px; font-weight: 650; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--growth) 20%, transparent); }
+.mc-tag.warn { background: color-mix(in srgb, var(--access) 28%, transparent); }
+.mc-tag.bad { background: color-mix(in srgb, var(--crowd) 28%, transparent); }
+.mc-row { display: flex; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.mc-val { font-size: 22px; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mc-spark { width: 96px; height: 28px; flex: 0 1 96px; min-width: 36px; }
+.mc-chg { font-size: 13px; font-weight: 600; }
+.mc-chg.risk-up { color: var(--crowd); }
+.mc-chg.risk-dn { color: var(--muted); }
+/* 台灣慣例：紅漲綠跌；其他沿用國際慣例（.up / .down 由專案原本的色票決定） */
+.mc-chg.tw-up { color: #d83a4a; }
+.mc-chg.tw-down { color: #1f9d6b; }
+.mc-sub, .mc-date { font-size: 12px; }
+.warn-text { color: var(--warn); }
+.bad-text { color: var(--bad); }
+.mc-split { margin: 12px 0 0; font-size: 14px; }
+.mc-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-top: 12px; }
+.mc-chart-card { margin: 12px 0 0; border: 1px solid var(--hair); border-radius: 14px; padding: 12px 14px; background: var(--glass); min-width: 0; }
+.mc-charts .mc-chart-card { margin: 0; }
+.mc-chart-card figcaption { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+.mc-chart { position: relative; height: 220px; }
+.mc-chart.tall { height: 340px; }
+.mc-chart.empty { display: grid; place-items: center; font-size: 13px; text-align: center; padding: 12px; }
+.mc-note { font-size: 12px; margin: 8px 0 0; }
+.macro-sources { margin-top: 24px; }
+.macro-sources summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 8px 0; }
+.mc-foot { font-size: 12px; margin: 4px 0 0; }
+@media (max-width: 720px) {
+  .macro-panel { padding: 14px; }
+  .macro-head { top: 70px; }
+  .mc-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mc-row { flex-wrap: wrap; }
+  .mc-val { font-size: 19px; }
+  .mc-spark { flex-basis: 100%; width: 100%; height: 24px; }
+  .mc-charts { grid-template-columns: 1fr; }
+  .mc-chart.tall { height: 280px; }
+}

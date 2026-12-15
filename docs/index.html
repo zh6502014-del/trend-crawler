@@ -11,14 +11,15 @@
 
   <!-- Libraries, all MIT-licensed, pinned to exact versions (no build step). -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tabulator-tables@6.3.0/dist/css/tabulator_simple.min.css">
-  <link rel="stylesheet" href="style.css?v=20261018-research1">
+  <link rel="stylesheet" href="style.css?v=20261215-macro1">
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/tabulator-tables@6.3.0/dist/js/tabulator.min.js"></script>
   <script defer src="config.js"></script>
   <script defer src="line-auth.js?v=20261019-1"></script>
   <script defer src="research.js?v=20261019-research2"></script>
-  <script defer src="app.js?v=20261128-trust"></script>
+  <script defer src="macro.js?v=20261215-macro1"></script>
+  <script defer src="app.js?v=20261215-macro1"></script>
 </head>
 <body>
   <header class="top glass">
@@ -50,6 +51,7 @@
         <div class="seg glass" id="market" role="tablist" aria-label="市場">
           <button role="tab" data-market="us" aria-selected="true">美股</button>
           <button role="tab" data-market="tw" aria-selected="false">台股</button>
+          <button role="tab" data-market="macro" aria-selected="false">市場情緒</button>
         </div>
         <div class="seg glass" id="tabs-us" role="tablist" aria-label="清單">
           <button role="tab" data-tab="main" aria-selected="true">主榜</button>
@@ -121,6 +123,8 @@
       </section>
 
       <section id="research" class="research-panel glass strong" aria-label="投資研究雷達" hidden></section>
+
+      <section id="macro" class="macro-panel glass strong" aria-label="市場情緒與黃金" hidden></section>
 
       <section id="heat" class="board glass strong report" hidden>
         <div id="heat-body"></div>

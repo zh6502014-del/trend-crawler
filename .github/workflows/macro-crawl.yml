@@ -1,0 +1,52 @@
+name: macro-crawl
+
+# 市場情緒分頁的資料：VIX、台灣 VIX、加密貨幣恐慌貪婪、黃金、美元兌台幣、全球主要股市指數。
+# 每天 23:30 台北時間跑一次（FRED 的 VIX 約在美東早上才更新，晚上跑才抓得到前一個美股交易日）。
+on:
+  schedule:
+    - cron: "30 15 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: macro-crawl
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: crawler/requirements.txt
+      - run: pip install -r crawler/requirements.txt -r requirements-dev.txt
+      - run: python -m pytest -q tests/test_macro.py
+      - name: Run macro crawler
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          # FRED 官方 API 的免費金鑰（沒設就略過 FRED 來源，不會失敗）
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          # Yahoo Finance 條款限制自動化抓取，預設關閉；Repository Variable 設為 1 才啟用
+          MACRO_ALLOW_YAHOO: ${{ vars.MACRO_ALLOW_YAHOO || '0' }}
+        run: python -m crawler.macro
+      - name: Open or update a failure issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh label create crawler-failure --color B60205 --description "Daily crawl failed" 2>/dev/null || true
+          existing=$(gh issue list --label crawler-failure --state open --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "Macro crawl failed again (some sources may be down, see the log): $url"
+          else
+            gh issue create --title "Macro crawl failed" --label crawler-failure --body "Failed: $url"
+          fi

@@ -25,7 +25,62 @@ DASHBOARD = os.getenv("DASHBOARD_URL", "")
 
 WATCH_MOVE = 5.0     # score points a watchlist name must move to be mentioned
 OPS = {">": lambda a, b: a > b, ">=": lambda a, b: a >= b, "<": lambda a, b: a < b, "<=": lambda a, b: a <= b}
-METRICS = {"score": "分數", "rank": "排名"}
+METRICS = {"score": "分數", "rank": "排名", "level": "讀數"}
+# 市場情緒指標的提醒：ticker 以 ^ 開頭（不會跟股票代號混淆），metric 固定 "level"，數值取 macro_series 最新一筆。
+MACRO_ALERTS = {"^VIX": ("vix", "VIX", "us"), "^TWVIX": ("tw_vix", "台灣 VIX", "tw"), "^FNG": ("crypto_fng", "加密貨幣恐慌貪婪", "us")}
+MACRO_FRESH_DAYS = 6   # 超過就不拿來觸發提醒或放進訊息（避免拿過期數字說「現在」）
+
+
+def is_macro(ticker) -> bool:
+    return str(ticker or "") in MACRO_ALERTS
+
+
+def alert_text(a: dict) -> str:
+    name = MACRO_ALERTS[a["ticker"]][1] if is_macro(a.get("ticker")) else a["ticker"]
+    return f"{name} {METRICS[a['metric']]}{a['op']}{a['value']:g}（現在 {a['now']:.0f}）"
+
+
+def macro_latest(store, today: dt.date) -> dict:
+    """{series_id: (as_of, value, label)}，只含夠新的。資料表不存在或讀取失敗時回傳空（摘要照常寄出）。"""
+    try:
+        since = (today - dt.timedelta(days=MACRO_FRESH_DAYS + 4)).isoformat()
+        rows = store.select("macro_series", {"select": "series_id,as_of,value,label", "series_id": "in.(vix,tw_vix,crypto_fng,usdtwd)",
+                                             "as_of": f"gte.{since}", "order": "as_of.asc"})
+    except Exception as e:  # noqa: BLE001
+        print(f"  digest: macro skipped ({type(e).__name__})")
+        return {}
+    out = {}
+    for r in rows:
+        try:
+            d = dt.date.fromisoformat(str(r["as_of"])[:10])
+            if (today - d).days <= MACRO_FRESH_DAYS:
+                out[r["series_id"]] = (str(r["as_of"])[:10], float(r["value"]), r.get("label"))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+FNG_CN = {"extreme fear": "極度恐慌", "fear": "恐慌", "neutral": "中立", "greed": "貪婪", "extreme greed": "極度貪婪"}
+
+
+def macro_lines(latest: dict, market: str) -> dict:
+    """摘要裡的一行「市場溫度」。美股行：VIX、加密貨幣恐慌貪婪；台股行：台灣 VIX、VIX、美元兌台幣。"""
+    def v(sid, name, dec=1, cn=False):
+        if sid not in latest:
+            return None
+        val, label = latest[sid][1], latest[sid][2]
+        extra = f"（{FNG_CN.get(str(label).lower(), label)}）" if cn and label else ""
+        return f"{name} {val:.{dec}f}{extra}"
+    out = {}
+    if market != "tw":
+        us = [x for x in (v("vix", "VIX"), v("crypto_fng", "加密貨幣恐慌貪婪", 0, True)) if x]
+        if us:
+            out["us"] = "市場溫度：" + "、".join(us)
+    if market != "us":
+        tw = [x for x in (v("tw_vix", "台灣 VIX"), v("vix", "VIX"), v("usdtwd", "美元兌台幣", 2)) if x]
+        if tw:
+            out["tw"] = "市場溫度：" + "、".join(tw)
+    return out
 MAIN_BOARDS = ("main", "tw_main")
 
 
@@ -143,7 +198,7 @@ def tw_lines(today_rows: list[dict], prev_rows: list[dict], watch_msgs: list[str
 
 def compose(today_rows: list[dict], prev_rows: list[dict], smart: dict, raises: list[dict], as_of: str,
             watch_msgs: list[str] | None = None, fired: list[dict] | None = None,
-            tw: dict | None = None) -> str | None:
+            tw: dict | None = None, macro: dict | None = None) -> str | None:
     """Pure function → message text, or None when there is nothing worth sending."""
     cur = {r["ticker"]: r for r in today_rows if r.get("board") == "main"}
     prev = {r["ticker"]: r for r in prev_rows if r.get("board") == "main"}
@@ -156,7 +211,7 @@ def compose(today_rows: list[dict], prev_rows: list[dict], smart: dict, raises: 
     head_lines, lines = [], []
     if fired:
         head_lines.append("你設的提醒：" + "、".join(
-            f"{a['ticker']} {METRICS[a['metric']]}{a['op']}{a['value']:g}（現在 {a['now']:.0f}）" for a in fired))
+            alert_text(a) for a in fired))
     if watch_msgs:
         lines.append("自選異動：\n" + "\n".join(watch_msgs[:8]))
     if entered:
@@ -170,12 +225,15 @@ def compose(today_rows: list[dict], prev_rows: list[dict], smart: dict, raises: 
     if raises:
         lines.append("新的 Reg CF 募資：" + "、".join(r.get("issuer") or "?" for r in raises[:6]))
     tw_part = (tw or {}).get("lines") or []
+    if not head_lines and not lines and not tw_part:
+        return None  # 市場溫度只是陪襯：沒有其他內容時不單獨寄出，也不增加推播次數
+    us_macro, tw_macro = (macro or {}).get("us"), (macro or {}).get("tw")
     if tw_part:  # label the markets only when both are in the message
         if lines:
-            lines = ["【美股】"] + lines
-        lines += [f"【台股 {tw.get('as_of', '')}】".replace(" 】", "】")] + tw_part
-    if not head_lines and not lines:
-        return None
+            lines = ["【美股】"] + lines + ([us_macro] if us_macro else [])
+        lines += [f"【台股 {tw.get('as_of', '')}】".replace(" 】", "】")] + tw_part + ([tw_macro] if tw_macro else [])
+    else:
+        lines += [m for m in (us_macro, tw_macro) if m]
     head = f"趨勢爬蟲 {as_of}"
     tail = f"\n{DASHBOARD}" if DASHBOARD else ""
     return head + "\n" + "\n".join(head_lines + lines) + tail
@@ -388,12 +446,12 @@ def run_digest(store, today: dt.date | None = None, market: str | None = None) -
         prev = store.select("scores", {"select": cols, "as_of": f"eq.{dates[1]}", "board": "eq.main"}) if len(dates) > 1 else []
         smart = {r["ticker"]: r for r in store.select("smart_money", {"select": "ticker,score,tags"})}
         raises = store.select("fundraises", {"select": "issuer,filed_at,form_type", "filed_at": f"gte.{(today - dt.timedelta(days=1)).isoformat()}", "form_type": "eq.C"})
-        names = sorted({t for t in watch if not is_tw(t)} | {a["ticker"] for a in alerts if not is_tw(a["ticker"])})
+        names = sorted({t for t in watch if not is_tw(t)} | {a["ticker"] for a in alerts if not is_tw(a["ticker"]) and not is_macro(a["ticker"])})
         if names:
             filters = {"select": cols, "ticker": "in.(" + ",".join(names) + ")"}
             wt = {r["ticker"]: r for r in store.select("scores", {**filters, "as_of": f"eq.{dates[0]}"})}
             wp = {r["ticker"]: r for r in store.select("scores", {**filters, "as_of": f"eq.{dates[1]}"})} if len(dates) > 1 else {}
-        fired = check_alerts([a for a in alerts if not is_tw(a["ticker"])], wt)
+        fired = check_alerts([a for a in alerts if not is_tw(a["ticker"]) and not is_macro(a["ticker"])], wt)
     tw = None
     if market != "us":
         tw, tw_fired = taiwan_section(store, today, [t for t in watch if is_tw(t)], [a for a in alerts if is_tw(a["ticker"])])
@@ -404,7 +462,10 @@ def run_digest(store, today: dt.date | None = None, market: str | None = None) -
             if not dates:
                 return {"sent": False, "reason": "no fresh Taiwan scores"}
     as_of = str(dates[0])[:10]
-    text = compose(cur, prev, smart, raises, as_of, watch_lines([t for t in watch if not is_tw(t)], wt, wp, smart), fired, tw)
+    latest = macro_latest(store, today)
+    macro_alerts = [a for a in alerts if is_macro(a["ticker"]) and market in (MACRO_ALERTS[a["ticker"]][2], "both")]
+    fired += check_alerts(macro_alerts, {t: {"level": latest[MACRO_ALERTS[t][0]][1]} for t in MACRO_ALERTS if MACRO_ALERTS[t][0] in latest})
+    text = compose(cur, prev, smart, raises, as_of, watch_lines([t for t in watch if not is_tw(t) and not is_macro(t)], wt, wp, smart), fired, tw, macro_lines(latest, market))
     if not text:
         return {"sent": False, "reason": "nothing new"}
     sent, errors, skipped = [], {}, {}

@@ -1,0 +1,72 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+function load() {
+  const sandbox = { globalThis: null, console, Date, Math, Number, String, Map, Set, Object, Array, document: { documentElement: {} }, getComputedStyle: () => ({ getPropertyValue: () => '#888' }) };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../docs/macro.js'), 'utf8'), sandbox);
+  return sandbox.Macro._t;
+}
+const rows = (vals, start = '2026-12-01') => vals.map((v, i) => ({ as_of: new Date(Date.parse(start) + i * 86400000).toISOString().slice(0, 10), value: v, label: '' }));
+
+test('VIX zones follow the common 15 / 20 / 30 rule of thumb', () => {
+  const t = load();
+  assert.deepEqual([t.vixZone(12)[0], t.vixZone(17)[0], t.vixZone(25)[0], t.vixZone(35)[0]], ['平靜', '正常', '緊張', '恐慌']);
+});
+
+test('the crypto fear-greed label is shown in Chinese and unknown labels are kept as text', () => {
+  const t = load();
+  assert.equal(t.fngCn('Extreme Fear'), '極度恐慌');
+  assert.equal(t.fngCn('greed'), '貪婪');
+  assert.equal(t.fngCn('Mystery'), 'Mystery');
+  assert.equal(t.fngCn(null), '');
+});
+
+test('range filter counts back from the series latest date, not from today', () => {
+  const t = load();
+  const r = rows(Array.from({ length: 100 }, (_, i) => i), '2026-01-01');
+  const out = t.inRange(r, '1m');
+  assert.equal(out[out.length - 1].as_of, r[99].as_of);
+  assert.ok(out.length >= 31 && out.length <= 33);
+  assert.equal(t.inRange(r, '3y').length, 100);
+});
+
+test('day change and percentile', () => {
+  const t = load();
+  const ch = t.changeOf(rows([10, 11]));
+  assert.equal(ch.abs, 1); assert.ok(Math.abs(ch.pct - 0.1) < 1e-9);
+  assert.equal(t.changeOf(rows([10])), null);
+  assert.equal(t.percentile(rows([1, 2, 3]), 3), null);
+  assert.equal(t.percentile(rows(Array.from({ length: 100 }, (_, i) => i + 1)), 50), 50);
+});
+
+test('gold in TWD splits exactly into international gold and exchange rate', () => {
+  const t = load();
+  const usd = rows([4000, 4200]);
+  const twd = rows([4000 * 32, 4200 * 33]);
+  const s = t.goldSplit(twd, usd);
+  assert.ok(Math.abs(s.total - (4200 * 33) / (4000 * 32) + 1) < 1e-9);
+  assert.ok(Math.abs(s.gold - 0.05) < 1e-9);
+  assert.ok(Math.abs((1 + s.gold) * (1 + s.fx) - (1 + s.total)) < 1e-12);
+  assert.equal(t.goldSplit(twd.slice(0, 1), usd), null);
+  assert.equal(t.goldSplit(twd, []), null);
+});
+
+test('every section id has a definition, the five economies plus Taiwan are present', () => {
+  const t = load();
+  for (const sec of t.SECTIONS) for (const id of sec.ids) assert.ok(t.DEFS[id], id);
+  const ids = t.SECTIONS.find((s) => s.compare).ids;
+  assert.equal(ids.length, 6);
+  for (const id of ['idx_us', 'idx_cn', 'idx_de', 'idx_jp', 'idx_in', 'idx_tw']) assert.ok(ids.includes(id), id);
+});
+
+test('Taiwan items use the Taiwan colour convention, everything else the international one', () => {
+  const t = load();
+  const tw = Object.keys(t.DEFS).filter((k) => t.DEFS[k].tw).sort();
+  assert.deepEqual(tw, ['gold_twd_qian', 'idx_tw']);
+  assert.ok(!t.DEFS.usdtwd.tw && !t.DEFS.gold_usd.tw);
+});

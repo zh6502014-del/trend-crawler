@@ -57,6 +57,17 @@ export function dataAge(asOf, now = new Date(), tw = false) {
 }
 
 // ── quick replies (buttons under the last message) ──
+// 市場情緒指標的提醒（數值來自 macro_series，沒有股票代號）
+const MACRO = { "^VIX": { id: "vix", name: "VIX", alias: "VIX", opts: [">25", ">30"], tw: false },
+  "^TWVIX": { id: "tw_vix", name: "台灣 VIX", alias: "台灣VIX", opts: [">20", ">25"], tw: true },
+  "^FNG": { id: "crypto_fng", name: "加密貨幣恐慌貪婪", alias: "FNG", opts: ["<25", ">75"], tw: false } };
+const MACRO_ALIAS = "台灣\\s*VIX|台指\\s*VIX|TWVIX|加密貨幣恐慌貪婪|加密恐慌貪婪|恐慌貪婪|FNG|VIX";
+export const macroTicker = (s) => {
+  const x = String(s).replace(/\s+/g, "").toUpperCase();
+  if (/^(台灣|台指)VIX$|^TWVIX$/.test(x)) return "^TWVIX";
+  return /VIX$/.test(x) ? "^VIX" : "^FNG";
+};
+const isMacroTicker = (t) => Object.prototype.hasOwnProperty.call(MACRO, t);
 const qr = (label, text) => ({ type: "action", action: { type: "message", label: String(label).slice(0, 20), text } });
 export const withQuick = (msgs, items) => {
   if (!msgs.length || !items.length) return msgs;
@@ -123,7 +134,14 @@ export function parseCommand(raw) {
   if (nm) return { cmd: "setnotify", tw: nm[2] === "台股", on: nm[1] !== "關閉" };
   if (/^(今日|今天|today)$/.test(low)) return { cmd: "today" };
   if (/^(週報|周報|本週|week|weekly)$/.test(low)) return { cmd: "week" };
-  let m = t.match(/^(刪提醒|刪除提醒|取消提醒)\s*((?:[A-Za-z][A-Za-z.\-]{0,5}|\d{4,6}[A-Za-z]?))$/);
+  // 市場情緒提醒：VIX、台灣 VIX、加密貨幣恐慌貪婪（ticker 以 ^ 開頭，metric 固定 level）
+  let m = t.match(new RegExp(`^(刪提醒|刪除提醒|取消提醒)\\s*(${MACRO_ALIAS})$`, "i"));
+  if (m) return { cmd: "delalert", ticker: macroTicker(m[2]) };
+  m = t.match(new RegExp(`^(提醒|alert)\\s*(${MACRO_ALIAS})\\s*(?:讀數|level)?\\s*(>=|<=|>|<)\\s*(\\d+(?:\\.\\d+)?)$`, "i"));
+  if (m) return { cmd: "alert", ticker: macroTicker(m[2]), metric: "level", op: m[3], value: Number(m[4]) };
+  m = t.match(new RegExp(`^(提醒|alert)\\s*(${MACRO_ALIAS})$`, "i"));
+  if (m) return { cmd: "alertmenu", ticker: macroTicker(m[2]) };
+  m = t.match(/^(刪提醒|刪除提醒|取消提醒)\s*((?:[A-Za-z][A-Za-z.\-]{0,5}|\d{4,6}[A-Za-z]?))$/);
   if (m) return { cmd: "delalert", ticker: m[2].toUpperCase() };
   m = t.match(/^(提醒|alert)\s*((?:[A-Za-z][A-Za-z.\-]{0,5}|\d{4,6}[A-Za-z]?))\s*(分數|排名|score|rank)\s*(>=|<=|>|<)\s*(\d+(?:\.\d+)?)$/i);
   if (m) return { cmd: "alert", ticker: m[2].toUpperCase(), metric: /分數|score/i.test(m[3]) ? "score" : "rank", op: m[4], value: Number(m[5]) };
@@ -426,6 +444,7 @@ export function helpText() {
     "筆記 NRXS　讀筆記；搜尋筆記 關鍵字",
     "解讀 NRXS　資料解讀；新話題　重設上下文",
     "提醒 NRXS　點選條件設提醒",
+    "提醒 VIX>30／提醒 台灣VIX>25／提醒 FNG<25　市場情緒讀數提醒",
     "提醒清單／刪提醒 NRXS",
     "重要日期　研究卡複查日與台股營收公告期限",
     "通知設定／關閉台股通知／開啟美股通知　每日摘要開關",
@@ -815,6 +834,13 @@ export async function run(cmd, db, ctx) {
       return withQuick([compareCard(A, B, tw)], [qr(cmd.a, cmd.a), qr(cmd.b, cmd.b), tw ? qr("台股榜單", "台股") : qr("榜單", "榜單")]);
     }
     case "alertmenu": {
+      if (isMacroTicker(cmd.ticker)) {
+        const mc = MACRO[cmd.ticker];
+        const last = (await db.get(`macro_series?series_id=eq.${mc.id}&order=as_of.desc&limit=1&select=as_of,value`).catch(() => []))[0];
+        const now = last ? `${mc.name} 最新讀數 ${Number(last.value).toFixed(mc.id === "crypto_fng" ? 0 : 1)}（${String(last.as_of).slice(0, 10)}）。` : `${mc.name}　尚無資料。`;
+        return withQuick([{ type: "text", text: `${now}\n點下方條件，或自己輸入，例如：提醒 ${mc.alias}${mc.opts[0]}` }],
+          mc.opts.map((o) => qr(`${mc.name}${o}`, `提醒 ${mc.alias}${o}`)));
+      }
       const tw = isTw(cmd.ticker);
       const rows = await db.get(`${mk(tw).view}?ticker=eq.${enc(cmd.ticker)}&limit=1`);
       if (!rows.length) return [{ type: "text", text: `找不到 ${cmd.ticker}，沒有可設定的條件。` }];
@@ -966,13 +992,20 @@ export async function run(cmd, db, ctx) {
     }
     case "alert": {
       const uid = await db.ownerId();
-      const ex = await db.get(`${mk(isTw(cmd.ticker)).ent}?ticker=eq.${enc(cmd.ticker)}&select=ticker&limit=1`);
-      if (!ex.length) return [{ type: "text", text: `找不到 ${cmd.ticker}，沒有設定。` }];
+      const macro = isMacroTicker(cmd.ticker);
+      if (!macro) {
+        const ex = await db.get(`${mk(isTw(cmd.ticker)).ent}?ticker=eq.${enc(cmd.ticker)}&select=ticker&limit=1`);
+        if (!ex.length) return [{ type: "text", text: `找不到 ${cmd.ticker}，沒有設定。` }];
+      }
       const mine = await db.get(`user_alerts?user_id=eq.${uid}&fired_at=is.null&select=id`);
       if (mine.length >= 20) return [{ type: "text", text: "未觸發的提醒已達 20 則上限，先刪一些。" }];
       const same = await db.get(`user_alerts?user_id=eq.${uid}&ticker=eq.${enc(cmd.ticker)}&metric=eq.${cmd.metric}&op=eq.${enc(cmd.op)}&value=eq.${cmd.value}&fired_at=is.null&select=id&limit=1`);
       if (same.length) return [{ type: 'text', text: '相同條件的提醒已存在。' }];
       await db.send("POST", "user_alerts", [{ user_id: uid, ticker: cmd.ticker, metric: cmd.metric, op: cmd.op, value: cmd.value }]);
+      if (macro) {
+        const mc = MACRO[cmd.ticker];
+        return [{ type: "text", text: `已設定：${mc.name} 讀數${cmd.op}${cmd.value}。以每日收盤讀數判斷，成立時放進${mc.tw ? "台股" : "美股"}下一次摘要，只通知一次；非盤中即時提醒。` }];
+      }
       return [{ type: "text", text: `已設定：${cmd.ticker} ${cmd.metric === "score" ? "分數" : "排名"}${cmd.op}${cmd.value}。以收盤後更新的分數判斷，條件成立時放進該市場下一次摘要，只通知一次；非盤中即時提醒。` }];
     }
     case "alerts": {
@@ -980,15 +1013,15 @@ export async function run(cmd, db, ctx) {
       const rows = await db.get(`user_alerts?user_id=eq.${uid}&order=created_at.asc&select=ticker,metric,op,value,fired_at`);
       if (!rows.length) return [{ type: "text", text: "沒有提醒。例：提醒 NRXS 分數>70" }];
       const body = titleBlock("我的提醒", `${rows.filter((r) => !r.fired_at).length} 則待觸發，上限 20 則`);
-      rows.forEach((r) => body.push(tapBox([txt(r.ticker, { size: "sm", weight: "bold", flex: 3, color: FG }), colCell(`${r.metric === "score" ? "分數" : "排名"} ${r.op} ${r.value}`, { size: "sm", flex: 4 }),
-        colCell(r.fired_at ? "已觸發" : "待觸發", { flex: 3, color: r.fired_at ? MUTE : WARN })], r.ticker)));
-      body.push(noteTxt("條件以收盤後更新的分數判斷，成立時放進該市場下一次摘要，只通知一次。刪除請傳「刪提醒 代號」。"));
+      rows.forEach((r) => body.push(tapBox([txt(isMacroTicker(r.ticker) ? MACRO[r.ticker].name : r.ticker, { size: "sm", weight: "bold", flex: 3, color: FG }), colCell(`${r.metric === "score" ? "分數" : r.metric === "level" ? "讀數" : "排名"} ${r.op} ${r.value}`, { size: "sm", flex: 4 }),
+        colCell(r.fired_at ? "已觸發" : "待觸發", { flex: 3, color: r.fired_at ? MUTE : WARN })], isMacroTicker(r.ticker) ? `提醒 ${MACRO[r.ticker].alias}` : r.ticker)));
+      body.push(noteTxt("條件以收盤後更新的分數判斷，成立時放進該市場下一次摘要，只通知一次。刪除請傳「刪提醒 代號」，VIX 類請傳「刪提醒 VIX」。"));
       return [flex("我的提醒", bubble(body))];
     }
     case "delalert": {
       const uid = await db.ownerId();
       await db.send("DELETE", `user_alerts?user_id=eq.${uid}&ticker=eq.${enc(cmd.ticker)}`);
-      return [{ type: "text", text: `已刪除 ${cmd.ticker} 的提醒。` }];
+      return [{ type: "text", text: `已刪除 ${isMacroTicker(cmd.ticker) ? MACRO[cmd.ticker].name : cmd.ticker} 的提醒。` }];
     }
     case "dates": {
       const uid = await db.ownerId();

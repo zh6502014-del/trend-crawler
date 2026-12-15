@@ -489,3 +489,36 @@ test("alerts list and industry list are cards whose rows send the next command",
   const none = await run({ cmd: "alerts" }, mkDb({ "user_alerts": [] }), {});
   assert.match(none[0].text, /沒有提醒/);
 });
+
+test("market-sentiment alerts: aliases, set, menu, list and delete never touch the stock tables", async () => {
+  assert.deepEqual(parseCommand("提醒 VIX>30"), { cmd: "alert", ticker: "^VIX", metric: "level", op: ">", value: 30 });
+  assert.deepEqual(parseCommand("提醒 台灣VIX >= 25.5"), { cmd: "alert", ticker: "^TWVIX", metric: "level", op: ">=", value: 25.5 });
+  assert.deepEqual(parseCommand("提醒 twvix>20"), { cmd: "alert", ticker: "^TWVIX", metric: "level", op: ">", value: 20 });
+  assert.deepEqual(parseCommand("alert fng<25"), { cmd: "alert", ticker: "^FNG", metric: "level", op: "<", value: 25 });
+  assert.deepEqual(parseCommand("提醒 恐慌貪婪 讀數 < 25"), { cmd: "alert", ticker: "^FNG", metric: "level", op: "<", value: 25 });
+  assert.deepEqual(parseCommand("提醒 VIX"), { cmd: "alertmenu", ticker: "^VIX" });
+  assert.deepEqual(parseCommand("刪提醒 VIX"), { cmd: "delalert", ticker: "^VIX" });
+  assert.deepEqual(parseCommand("刪提醒 台灣 VIX"), { cmd: "delalert", ticker: "^TWVIX" });
+  assert.equal(parseCommand("提醒 NRXS 分數>70").cmd, "alert");                     // 原本的股票提醒不受影響
+  assert.equal(parseCommand("提醒 NRXS 分數>70").ticker, "NRXS");
+
+  const w = []; const db = mkDb({ "user_alerts": [] }); db.send = async (m, p, b) => w.push({ m, p, b });
+  const set = await run({ cmd: "alert", ticker: "^VIX", metric: "level", op: ">", value: 30 }, db, {});
+  assert.match(set[0].text, /已設定：VIX 讀數>30/); assert.match(set[0].text, /美股/);
+  assert.deepEqual(w[0].b[0], { user_id: "u1", ticker: "^VIX", metric: "level", op: ">", value: 30 });
+  const tw = await run({ cmd: "alert", ticker: "^TWVIX", metric: "level", op: ">", value: 25 }, mkDb({ "user_alerts": [] }), {});
+  assert.match(tw[0].text, /台灣 VIX 讀數>25/); assert.match(tw[0].text, /台股/);
+
+  const menu = await run({ cmd: "alertmenu", ticker: "^VIX" }, mkDb({ "macro_series": [{ as_of: "2026-12-14", value: 17.25 }] }), {});
+  assert.match(menu[0].text, /VIX 最新讀數 17\.3/);
+  assert.ok(menu[0].quickReply.items.every((i) => parseCommand(i.action.text).cmd === "alert"), "every button must parse");
+  const none = await run({ cmd: "alertmenu", ticker: "^FNG" }, mkDb({}), {});
+  assert.ok(none[0].quickReply.items.every((i) => parseCommand(i.action.text).cmd === "alert"));
+
+  const list = await run({ cmd: "alerts" }, mkDb({ "user_alerts": [{ ticker: "^VIX", metric: "level", op: ">", value: 30, fired_at: null }] }), {});
+  const txt = allText(list);
+  assert.match(txt, /VIX/); assert.match(txt, /讀數 > 30/); assert.ok(!txt.includes("^VIX"));
+  assert.ok(JSON.stringify(list).includes('"text":"提醒 VIX"'), "tapping the row opens the VIX menu");
+  const del = await run({ cmd: "delalert", ticker: "^TWVIX" }, mkDb({}), {});
+  assert.match(del[0].text, /已刪除 台灣 VIX/);
+});
