@@ -12,7 +12,8 @@
   usdtwd         FRED DEXTAUS（聯準會），備援 Yahoo Finance TWD=X
   idx_us / idx_jp  FRED SP500 / NIKKEI225，備援 Yahoo Finance
   idx_tw         專案自己已存的證交所加權指數（tw_price_days），不另外抓
-  gold_usd、idx_cn、idx_de、idx_in  只有 Yahoo Finance（yfinance）可用
+  gold_usd       gold-api.com 免費現貨價（條款允許儲存與商業使用；每天抓一次、自己累積歷史），備援 Yahoo Finance
+  idx_cn、idx_de、idx_in  只有 Yahoo Finance（yfinance）可用
   gold_twd_qian  由金價與匯率換算：美元/盎司 × 匯率 ÷ 31.1035 × 3.75（理論值，不含銀樓或銀行加價）
 
 Yahoo Finance 的條款限制自動化抓取，yfinance 自己也聲明僅供個人、研究與教育用途，
@@ -38,6 +39,7 @@ FX_MAX_GAP_DAYS = 5
 UA = "Mozilla/5.0 (compatible; trend-crawler/1.0; personal research)"
 FRED_API = "https://api.stlouisfed.org/fred/series/observations"
 ALT_FNG = "https://api.alternative.me/fng/"
+GOLD_API = "https://api.gold-api.com/price/XAU"  # 免金鑰；官方要求同一資產 30 秒內不要重複請求，我們一天只打一次
 TAIFEX_VIX = "https://www.taifex.com.tw/cht/7/vixDaily3MNew"  # 下載頁；資料在每月一個 txt 檔
 TAIFEX_VIX_FILE = "https://www.taifex.com.tw/file/taifex/Dailydownload/vix/log2data/{ym}new.txt"
 TAIFEX_VIX_MONTHS = 4  # 頁面只提供最近約 3 個月；更早的歷史靠每日累積
@@ -155,6 +157,21 @@ def fetch_fred(series: str, since: dt.date) -> list[Point]:
     return parse_fred_json(_get(FRED_API, params).json())
 
 
+def parse_gold_api(payload: dict) -> list[Point]:
+    """gold-api.com /price/XAU：{"price": 3705.45, "updatedAt": "2026-12-14T..Z", ...}。只回傳一個點（該報價的 UTC 日期）；
+    週末報價不變，updatedAt 仍是週五，所以重複寫入同一天只是覆蓋成相同的值。"""
+    try:
+        price = float(payload["price"])
+        day = dt.datetime.fromisoformat(str(payload["updatedAt"]).replace("Z", "+00:00")).astimezone(dt.timezone.utc).date()
+    except (KeyError, TypeError, ValueError):
+        return []
+    return [(day, price, None)]
+
+
+def fetch_gold_api(since: dt.date) -> list[Point]:
+    return parse_gold_api(_get(GOLD_API, tries=2).json())
+
+
 def fetch_fng(since: dt.date) -> list[Point]:
     return parse_fng(_get(ALT_FNG, {"limit": 0, "format": "json"}).json())
 
@@ -253,7 +270,8 @@ def build_jobs(since: dt.date, store=None):
         ("vix", "FRED VIXCLS", lambda: (fetch_fred("VIXCLS", since), "FRED VIXCLS")),
         ("tw_vix", "期交所 TAIWAN VIX", lambda: (fetch_taifex_vix(since), "期交所 TAIWAN VIX")),
         ("crypto_fng", "alternative.me", lambda: (fetch_fng(since), "alternative.me")),
-        ("gold_usd", "Yahoo GC=F", lambda: _first_ok(
+        ("gold_usd", "gold-api.com", lambda: _first_ok(
+            ("gold-api.com 現貨價", lambda: fetch_gold_api(since)),
             ("Yahoo GC=F（COMEX 黃金期貨）", lambda: fetch_yahoo("GC=F", since)), yahoo("XAUUSD=X"))),
         ("usdtwd", "FRED DEXTAUS", lambda: _first_ok(
             ("FRED DEXTAUS（聯準會）", lambda: fetch_fred("DEXTAUS", since)), yahoo("TWD=X"))),

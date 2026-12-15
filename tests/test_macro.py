@@ -198,3 +198,11 @@ def test_indices_cover_the_five_economies_with_unique_ids():
     ids = [i for i, _, _ in macro.INDICES]
     assert len(ids) == 5 == len(set(ids))
     assert {s for _, s, _ in macro.INDICES} >= {"^GSPC", "000001.SS", "^GDAXI", "^N225", "^NSEI"}
+
+
+def test_gold_api_price_uses_the_quote_date_not_the_run_date():
+    payload = {"currency": "USD", "name": "Gold", "price": 3705.4499, "symbol": "XAU",
+               "updatedAt": "2026-12-12T21:59:58Z", "updatedAtReadable": "..."}
+    assert macro.parse_gold_api(payload) == [(D(2026, 12, 12), 3705.4499, None)]  # 週五收盤後；週末重跑仍是同一天
+    assert macro.parse_gold_api({"price": "x"}) == []
+    assert macro.parse_gold_api({}) == []

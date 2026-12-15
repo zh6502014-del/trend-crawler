@@ -190,7 +190,9 @@ tests/test_core.py           離線測試
 | 台灣 VIX | 期交所「臺指選擇權波動率指數下載」頁的每月 txt 檔 | 免費公開下載，每日讀最近 4 個月檔案（約 4 個請求）；更早的歷史由每日累積。編製公式由 S&P/CBOE 授權期交所，請勿轉散布 |
 | 台灣加權指數 | 專案自己每天存的證交所資料 | 免費；證交所 OpenAPI 屬政府資料開放授權條款（需標示出處） |
 | 加密貨幣恐慌貪婪 | alternative.me API | 免費；顯示資料處要標示來源（頁面已標示並連結） |
-| 國際金價、上證、DAX、Nifty | 只有 Yahoo Finance（yfinance）可抓 | **預設關閉**。yfinance 聲明僅供個人研究，Yahoo 條款限制自動化抓取。要用須自行設 Repository Variable `MACRO_ALLOW_YAHOO=1` 並自負風險；不開則這四項顯示「來源未啟用」 |
+| 國際金價（美元／盎司） | gold-api.com 現貨價 `/price/XAU` | 免費、免金鑰。條款（2026-09-10 版）允許商業使用，未禁止儲存；只要求不濫用（同一資產 30 秒內勿重複請求，我們一天一次）。只給當下價格，歷史靠每天累積；歷史端點需要免費金鑰（每小時 10 次），尚未啟用。資料來源與正確性不保證，頁面已標示 |
+| 上證、DAX、Nifty | 只有 Yahoo Finance（yfinance）可抓 | **預設關閉**。yfinance 聲明僅供個人研究，Yahoo 條款限制自動化抓取。要用須自行設 Repository Variable `MACRO_ALLOW_YAHOO=1` 並自負風險；不開則這三項顯示「來源未啟用」 |
+| 已評估、不採用 | API Ninjas 免費版、LBMA／FRED 金價 | API Ninjas 免費版限個人非商業、**禁止快取與儲存**，要能儲存須付費方案；LBMA 金價已因 ICE 授權從 FRED 移除 |
 | 美股價格 | Massive（原 Polygon）免費 Basic 方案 | 只能用免費方案（約 2 年日線、每分鐘 5 次）。若你的金鑰是付費方案請改回免費或移除 |
 | 美股申報 | SEC EDGAR | 免費；須在 `SEC_USER_AGENT` 填聯絡資訊，且每秒不超過 10 次 |
 | AI 解讀 | Gemini（選配） | 預設關閉（`LINE_AI_ENABLED=0`）；啟用前確認專案沒綁計費 |
