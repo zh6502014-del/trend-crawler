@@ -26,7 +26,6 @@ import os
 import re
 import sys
 import time
-from html.parser import HTMLParser
 
 import requests
 
@@ -39,7 +38,9 @@ FX_MAX_GAP_DAYS = 5
 UA = "Mozilla/5.0 (compatible; trend-crawler/1.0; personal research)"
 FRED_API = "https://api.stlouisfed.org/fred/series/observations"
 ALT_FNG = "https://api.alternative.me/fng/"
-TAIFEX_VIX = "https://www.taifex.com.tw/cht/7/vixDaily3MNew"
+TAIFEX_VIX = "https://www.taifex.com.tw/cht/7/vixDaily3MNew"  # 下載頁；資料在每月一個 txt 檔
+TAIFEX_VIX_FILE = "https://www.taifex.com.tw/file/taifex/Dailydownload/vix/log2data/{ym}new.txt"
+TAIFEX_VIX_MONTHS = 4  # 頁面只提供最近約 3 個月；更早的歷史靠每日累積
 
 # 經濟規模前五（IMF 2026 名目 GDP 預測）。第 4、5 名順序各來源不一致，換國家只要改這裡。
 INDICES = [
@@ -117,51 +118,32 @@ def parse_fng(payload: dict) -> list[Point]:
     return out
 
 
-class _Cells(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self.cells: list[str] = []
-        self._in = False
-        self._buf: list[str] = []
-
-    def handle_starttag(self, tag, attrs):
-        if tag in ("td", "th"):
-            self._in, self._buf = True, []
-
-    def handle_endtag(self, tag):
-        if tag in ("td", "th") and self._in:
-            self.cells.append("".join(self._buf).strip())
-            self._in = False
-
-    def handle_data(self, data):
-        if self._in:
-            self._buf.append(data)
+_VIX_LINE = re.compile(r"^(\d{4})(\d{2})(\d{2})\s+\d+\s+(\d+(?:\.\d+)?)\b")
 
 
-_DATE = re.compile(r"^(\d{4})/(\d{1,2})/(\d{1,2})$")
-_NUM = re.compile(r"^\d+(?:\.\d+)?$")
-
-
-def parse_taifex_vix(html: str) -> list[Point]:
-    """期交所頁面：表格儲存格依序出現「交易日期、指數」。取每個完整日期後第一個純數字儲存格（日收盤）。
-    月份標題（例如 2026/07）不是完整日期，會被略過。"""
-    p = _Cells()
-    p.feed(html)
-    cells = [c.replace(",", "").strip() for c in p.cells]
+def parse_taifex_vix(text: str) -> list[Point]:
+    """期交所月檔（純文字）：每列「YYYYMMDD、時間、臺指選擇權波動率指數、收盤前 1 分鐘平均」，以 Tab 分隔，
+    前兩列是標題與分隔線。取第一個數字（日收盤指數）。無法解析的列略過。"""
     out: dict[dt.date, float] = {}
-    for i, c in enumerate(cells):
-        m = _DATE.match(c)
+    for line in text.splitlines():
+        m = _VIX_LINE.match(line.strip())
         if not m:
             continue
         try:
-            day = dt.date(int(m[1]), int(m[2]), int(m[3]))
+            out[dt.date(int(m[1]), int(m[2]), int(m[3]))] = float(m[4])
         except ValueError:
             continue
-        for nxt in cells[i + 1:i + 3]:
-            if _NUM.match(nxt):
-                out.setdefault(day, float(nxt))
-                break
     return [(d, v, None) for d, v in sorted(out.items())]
+
+
+def taifex_vix_months(today: dt.date, n: int = TAIFEX_VIX_MONTHS) -> list[str]:
+    """最近 n 個月的檔名代碼（YYYYMM），由近到遠。"""
+    y, m = today.year, today.month
+    out = []
+    for _ in range(n):
+        out.append(f"{y}{m:02d}")
+        y, m = (y, m - 1) if m > 1 else (y - 1, 12)
+    return out
 
 
 # ── fetchers ────────────────────────────────────────────────────────────────
@@ -178,7 +160,15 @@ def fetch_fng(since: dt.date) -> list[Point]:
 
 
 def fetch_taifex_vix(since: dt.date) -> list[Point]:
-    return parse_taifex_vix(_get(TAIFEX_VIX).text)
+    rows: dict[dt.date, Point] = {}
+    for ym in taifex_vix_months(dt.date.today()):
+        try:
+            r = _get(TAIFEX_VIX_FILE.format(ym=ym), tries=2)
+        except RuntimeError:
+            continue  # 該月沒有檔案（例如月初或已超出提供範圍）；其他月份照常
+        for pt in parse_taifex_vix(r.text):
+            rows[pt[0]] = pt
+    return [rows[d] for d in sorted(rows)]
 
 
 def fetch_yahoo(symbol: str, since: dt.date) -> list[Point]:

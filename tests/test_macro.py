@@ -88,15 +88,20 @@ def test_fng_uses_utc_date_value_and_classification_and_skips_bad_rows():
     assert macro.parse_fng({}) == []
 
 
-def test_taifex_vix_takes_daily_close_after_each_full_date_and_ignores_month_headers():
-    html = """<table><tr><th>交易日期</th><th>臺指選擇權波動率指數</th><th>收盤前1分鐘平均</th></tr>
-    <tr><td>2026/12</td><td></td></tr>
-    <tr><td>2026/12/15</td><td>18.42</td><td>18.40</td></tr>
-    <tr><td> 2026/12/14 </td><td>--</td></tr>
-    <tr><td>2026/12/11</td><td>17.05</td><td>17.1</td></tr>
-    <tr><td>2026/13/40</td><td>99</td></tr></table>"""
-    assert macro.parse_taifex_vix(html) == [(D(2026, 12, 11), 17.05, None), (D(2026, 12, 15), 18.42, None)]
+def test_taifex_vix_monthly_file_takes_daily_close_and_skips_headers():
+    txt = ("交易日期\t時間(時/分/秒/毫秒)\t臺指選擇權波動率指數\t收盤前1分鐘平均指數\n"
+           "--------\t-------------------\t--------------------\t-------------------\n"
+           "20261211\t13450000\t\t\t42.69\t\t42.69\n"
+           "20261214\t13450000\t\t\t40.10\t\t40.10\n"
+           "20261215\t13450000\t\t\t--\t\t--\n"
+           "20261340\t13450000\t\t\t99\t\t99\n")
+    assert macro.parse_taifex_vix(txt) == [(D(2026, 12, 11), 42.69, None), (D(2026, 12, 14), 40.10, None)]
     assert macro.parse_taifex_vix("<html>改版了</html>") == []
+
+
+def test_taifex_vix_months_walk_back_across_year_end():
+    assert macro.taifex_vix_months(D(2026, 12, 15), 4) == ["202612", "202611", "202610", "202609"]
+    assert macro.taifex_vix_months(D(2027, 2, 3), 4) == ["202702", "202701", "202612", "202611"]
 
 
 def test_gold_twd_per_qian_uses_latest_fx_within_five_days():

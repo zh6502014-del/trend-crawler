@@ -432,7 +432,8 @@ test("important dates: command, Taipei date, overdue/soon buckets, revenue deadl
   assert.match(text, /美股財報日沒有免費/);
   const empty = importantDates([], now);
   assert.match(empty, /還沒有設複查日/);
-  const out = await run({ cmd: "dates" }, mkDb({ "research_cards": [{ ticker: "NRXS", review_on: "2026-11-29", status: "watching", next_step: "" }] }), {});
+  const tomorrowTpe = new Date(Date.now() + 8 * 3600000 + 86400000).toISOString().slice(0, 10); // run() reads the real clock
+  const out = await run({ cmd: "dates" }, mkDb({ "research_cards": [{ ticker: "NRXS", review_on: tomorrowTpe, status: "watching", next_step: "" }] }), {});
   assert.equal(out[0].type, "flex");
   const t = allText(out[0]);
   assert.match(t, /^重要日期\n台北時間 /);
