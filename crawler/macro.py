@@ -13,7 +13,6 @@
   idx_us / idx_jp  FRED SP500 / NIKKEI225，備援 Yahoo Finance
   idx_tw         專案自己已存的證交所加權指數（tw_price_days），不另外抓
   gold_usd       gold-api.com 免費現貨價（條款允許儲存與商業使用；每天抓一次、自己累積歷史），備援 Yahoo Finance
-  idx_cn、idx_de、idx_in  只有 Yahoo Finance（yfinance）可用
   gold_twd_qian  由金價與匯率換算：美元/盎司 × 匯率 ÷ 31.1035 × 3.75（理論值，不含銀樓或銀行加價）
 
 Yahoo Finance 的條款限制自動化抓取，yfinance 自己也聲明僅供個人、研究與教育用途，
@@ -44,13 +43,11 @@ TAIFEX_VIX = "https://www.taifex.com.tw/cht/7/vixDaily3MNew"  # 下載頁；資�
 TAIFEX_VIX_FILE = "https://www.taifex.com.tw/file/taifex/Dailydownload/vix/log2data/{ym}new.txt"
 TAIFEX_VIX_MONTHS = 4  # 頁面只提供最近約 3 個月；更早的歷史靠每日累積
 
-# 經濟規模前五（IMF 2026 名目 GDP 預測）。第 4、5 名順序各來源不一致，換國家只要改這裡。
+# 海外指數只留有免費官方來源（FRED）的。上證、DAX、Nifty 只有 Yahoo 可抓、預設不啟用，已移除。
+# 要加回來：在這裡加一列，並同步 docs/macro.js 的 DEFS 與 SECTIONS。
 INDICES = [
     ("idx_us", "^GSPC", "美國 S&P 500"),
-    ("idx_cn", "000001.SS", "中國 上證綜合"),
-    ("idx_de", "^GDAXI", "德國 DAX"),
     ("idx_jp", "^N225", "日本 日經 225"),
-    ("idx_in", "^NSEI", "印度 Nifty 50"),
 ]
 
 # 超出合理範圍的值視為來源出錯而丟棄，避免畫出一條突刺。

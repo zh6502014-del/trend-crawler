@@ -56,12 +56,13 @@ test('gold in TWD splits exactly into international gold and exchange rate', () 
   assert.equal(t.goldSplit(twd, []), null);
 });
 
-test('every section id has a definition, the five economies plus Taiwan are present', () => {
+test('every section id has a definition, the US, Japan and Taiwan indices are present, and the disabled ones are gone', () => {
   const t = load();
   for (const sec of t.SECTIONS) for (const id of sec.ids) assert.ok(t.DEFS[id], id);
   const ids = t.SECTIONS.find((s) => s.compare).ids;
-  assert.equal(ids.length, 6);
-  for (const id of ['idx_us', 'idx_cn', 'idx_de', 'idx_jp', 'idx_in', 'idx_tw']) assert.ok(ids.includes(id), id);
+  assert.equal(ids.length, 3);
+  for (const id of ['idx_us', 'idx_jp', 'idx_tw']) assert.ok(ids.includes(id), id);
+  for (const id of ['idx_cn', 'idx_de', 'idx_in']) assert.ok(!t.DEFS[id], id);
 });
 
 test('Taiwan items use the Taiwan colour convention, everything else the international one', () => {

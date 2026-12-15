@@ -194,10 +194,10 @@ def test_first_ok_falls_back_and_names_the_source_used():
         macro._first_ok(("A", _boom("down")), ("B", lambda: []))
 
 
-def test_indices_cover_the_five_economies_with_unique_ids():
+def test_indices_are_only_the_ones_with_a_free_official_source():
     ids = [i for i, _, _ in macro.INDICES]
-    assert len(ids) == 5 == len(set(ids))
-    assert {s for _, s, _ in macro.INDICES} >= {"^GSPC", "000001.SS", "^GDAXI", "^N225", "^NSEI"}
+    assert ids == ["idx_us", "idx_jp"] and len(ids) == len(set(ids))
+    assert {s for _, s, _ in macro.INDICES} == {"^GSPC", "^N225"}
 
 
 def test_gold_api_price_uses_the_quote_date_not_the_run_date():

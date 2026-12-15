@@ -1,4 +1,4 @@
-/* 市場情緒與黃金分頁：恐慌指數、全球主要股市（GDP 前五大）、黃金與匯率，全部在同一頁。
+/* 市場情緒與黃金分頁：恐慌指數、主要股市指數（美、日、台）、黃金與匯率，全部在同一頁。
    純前端，沿用 Chart.js；資料來自 macro_series / macro_status。所有來自資料庫的文字都經過 esc()。 */
 (() => {
   'use strict';
@@ -16,17 +16,14 @@
     crypto_fng: { short: '加密貨幣恐慌貪婪', title: '加密貨幣恐慌貪婪指數', kind: 'risk', color: '#14b08b', dec: 0, min: 0, max: 100, refs: [[25, '25'], [75, '75']], refNote: '0 = 極度恐慌、100 = 極度貪婪；衡量的是加密貨幣市場，不是股市。虛線 25、75 只是參考。' },
     idx_tw: { short: '台灣 加權指數', title: '台灣 加權指數', kind: 'price', color: '#d9487d', dec: 2, flag: '台', tw: true, dash: true },
     idx_us: { short: '美國 S&P 500', title: '美國 S&P 500', kind: 'price', color: '#4d6ef0', dec: 2, flag: '美' },
-    idx_cn: { short: '中國 上證綜合', title: '中國 上證綜合', kind: 'price', color: '#e5465c', dec: 2, flag: '中' },
-    idx_de: { short: '德國 DAX', title: '德國 DAX', kind: 'price', color: '#e8921c', dec: 2, flag: '德' },
     idx_jp: { short: '日本 日經 225', title: '日本 日經 225', kind: 'price', color: '#14b08b', dec: 2, flag: '日' },
-    idx_in: { short: '印度 Nifty 50', title: '印度 Nifty 50', kind: 'price', color: '#9b6bd6', dec: 2, flag: '印' },
     gold_usd: { short: '國際金價', title: '國際金價（美元／盎司）', kind: 'price', color: '#c9a227', dec: 2, prefix: '$' },
     usdtwd: { short: '美元兌台幣', title: '美元兌新台幣', kind: 'price', color: '#4d6ef0', dec: 3 },
     gold_twd_qian: { short: '台幣金價（每台錢）', title: '台幣金價（每台錢，換算）', kind: 'price', color: '#a86f1a', dec: 0, prefix: 'NT$', tw: true },
   };
   const SECTIONS = [
     { id: 'fear', title: '① 恐慌與情緒', ids: ['vix', 'tw_vix', 'crypto_fng'] },
-    { id: 'world', title: '② 全球主要股市（名目 GDP 前五大經濟體＋台灣）', ids: ['idx_tw', 'idx_us', 'idx_cn', 'idx_de', 'idx_jp', 'idx_in'], compare: true },
+    { id: 'world', title: '② 主要股市指數（美、日、台）', ids: ['idx_tw', 'idx_us', 'idx_jp'], compare: true },
     { id: 'gold', title: '③ 黃金與匯率', ids: ['gold_usd', 'usdtwd', 'gold_twd_qian'], gold: true },
   ];
   const ALL_IDS = SECTIONS.flatMap((s) => s.ids);
@@ -159,7 +156,7 @@
     const anyBad = lines.some((l) => l.bad);
     return `<details class="macro-sources"${anyBad ? ' open' : ''}><summary>資料來源與狀態${anyBad ? '（有來源需要注意）' : ''}</summary>
       <div class="source-status">${lines.map((l) => l.html).join('')}</div>
-      <p class="muted mc-foot">來源皆為免費，僅供個人研究，可能延遲或有誤，不是投資建議。VIX、美元兌台幣、S&amp;P 500、日經 225 優先取自聯準會聖路易分行 FRED（VIX 版權屬 CBOE，標普屬 S&amp;P Dow Jones Indices，日經屬日本經濟新聞社）；台灣 VIX 來自臺灣期貨交易所（編製公式由 CBOE／S&amp;P 授權），頁面只提供近三個月，之後每天累積；加權指數是本專案每天存的證交所收盤資料；加密貨幣恐慌貪婪來自 <a href="https://alternative.me/crypto/fear-and-greed-index/" target="_blank" rel="noopener">alternative.me</a>。國際金價取自 <a href="https://gold-api.com" target="_blank" rel="noopener">gold-api.com</a> 的現貨價（每天抓一次，從開始抓的那天起累積，來源不保證正確）；上證、DAX、Nifty 只有 Yahoo Finance 可抓，預設不啟用（見 README）。台幣金價是「國際金價 × 匯率 ÷ 31.1035 × 3.75」的理論換算，不含銀樓或銀行加價。各市場收盤日與時區不同，請看每張卡片上的資料日期。<br>顏色：台灣項目（加權指數、台幣金價）用台灣慣例「紅漲綠跌」；其他用國際慣例「綠漲紅跌」；恐慌類讀數不用漲跌色。</p></details>`;
+      <p class="muted mc-foot">來源皆為免費，僅供個人研究，可能延遲或有誤，不是投資建議。VIX、美元兌台幣、S&amp;P 500、日經 225 優先取自聯準會聖路易分行 FRED（VIX 版權屬 CBOE，標普屬 S&amp;P Dow Jones Indices，日經屬日本經濟新聞社）；台灣 VIX 來自臺灣期貨交易所（編製公式由 CBOE／S&amp;P 授權），頁面只提供近三個月，之後每天累積；加權指數是本專案每天存的證交所收盤資料；加密貨幣恐慌貪婪來自 <a href="https://alternative.me/crypto/fear-and-greed-index/" target="_blank" rel="noopener">alternative.me</a>。國際金價取自 <a href="https://gold-api.com" target="_blank" rel="noopener">gold-api.com</a> 的現貨價（每天抓一次，從開始抓的那天起累積，來源不保證正確）。台幣金價是「國際金價 × 匯率 ÷ 31.1035 × 3.75」的理論換算，不含銀樓或銀行加價。各市場收盤日與時區不同，請看每張卡片上的資料日期。<br>顏色：台灣項目（加權指數、台幣金價）用台灣慣例「紅漲綠跌」；其他用國際慣例「綠漲紅跌」；恐慌類讀數不用漲跌色。</p></details>`;
   }
 
   function summaryLine(series) {
