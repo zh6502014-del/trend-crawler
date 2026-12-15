@@ -523,3 +523,49 @@ test("market-sentiment alerts: aliases, set, menu, list and delete never touch t
   const del = await run({ cmd: "delalert", ticker: "^TWVIX" }, mkDb({}), {});
   assert.match(del[0].text, /已刪除 台灣 VIX/);
 });
+
+// ── 市場溫度指令（2026-12-15）──
+import { temperatureText, moreCard } from "../supabase/functions/line-webhook/index.ts";
+
+test("市場溫度: parse, aliases and the 'did you mean' list", () => {
+  for (const w of ["市場溫度", "市場情緒", "恐慌指數", "溫度"]) assert.equal(parseCommand(w).cmd, "temp", w);
+  assert.equal(parseCommand("台股 市場溫度").cmd, "temp");
+  assert.equal(suggest("市場")[0], "市場溫度");
+  assert.deepEqual(parseCommand("提醒 台灣VIX"), { cmd: "alertmenu", ticker: "^TWVIX" });
+  assert.deepEqual(parseCommand("提醒 FNG"), { cmd: "alertmenu", ticker: "^FNG" });
+});
+
+test("市場溫度: readings, change, FNG label, stale flag, and attribution", () => {
+  const rows = {
+    vix: [{ as_of: "2026-12-11", value: 31.2 }, { as_of: "2026-12-10", value: 30 }],
+    tw_vix: [{ as_of: "2026-12-15", value: 22.5 }, { as_of: "2026-12-14", value: 22.5 }],
+    crypto_fng: [{ as_of: "2026-12-15", value: 54, label: "Neutral" }],
+    usdtwd: [{ as_of: "2026-11-20", value: 32.12 }],
+    gold_usd: [],
+  };
+  const t = temperatureText(rows, new Date("2026-12-15T10:00:00Z"));
+  assert.match(t, /VIX 31\.2　12-11　較前一筆 \+1\.2/);
+  assert.match(t, /台灣 VIX 22\.5　12-15\n/, "no change text when unchanged");
+  assert.match(t, /加密貨幣恐慌貪婪 54（中立）/);
+  assert.match(t, /美元兌台幣 32\.12　11-20　資料較舊/);
+  assert.ok(!t.includes("國際金價"), "series without data are skipped");
+  assert.match(t, /alternative\.me/);
+  assert.match(temperatureText({}), /還沒有市場情緒資料/);
+});
+
+test("市場溫度: run() reads each series and offers the alert buttons", async () => {
+  const seen = [];
+  const db = mkDb({ "macro_series?series_id=eq.vix": (p) => { seen.push(p); return [{ as_of: "2026-12-11", value: 31.2 }]; } });
+  const out = await run({ cmd: "temp" }, db, {});
+  assert.match(out[0].text, /VIX 31\.2/);
+  assert.equal(seen.length, 1);
+  const acts = out[0].quickReply.items.map((i) => i.action.text);
+  assert.ok(acts.includes("提醒 VIX") && acts.includes("提醒 台灣VIX") && acts.includes("提醒 FNG"));
+  const failing = await run({ cmd: "temp" }, { ...db, get: async () => { throw new Error("db down"); } }, {});
+  assert.match(failing[0].text, /還沒有市場情緒資料/);
+});
+
+test("更多功能 card has the 市場溫度 button and helpText lists it", () => {
+  assert.ok(JSON.stringify(moreCard("https://x", false, false)).includes('"text":"市場溫度"'));
+  assert.match(helpText(), /市場溫度/);
+});

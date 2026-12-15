@@ -178,7 +178,7 @@ tests/test_core.py           離線測試
 
 - 資料表：`macro_series`、`macro_status`。**上線前先在 Supabase 依序執行** `supabase/migrations/20261215_macro_series.sql`、`20261216_alert_level.sql`（`schema.sql` 已包含同內容，可重複執行）。
 - 爬蟲：`python -m crawler.macro`，workflow `macro-crawl.yml` 每天 23:30（台北）執行，也可手動執行。每個來源各自容錯，失敗會寫進 `macro_status`、前台「資料來源與狀態」會標出，並開一則 `crawler-failure` issue。沒啟用的來源只標「未啟用」，不算失敗。
-- LINE：每日摘要在已有其他內容時多一行「市場溫度」（不會單獨觸發推播）；可設提醒，例如 `提醒 VIX>30`、`提醒 台灣VIX>25`、`提醒 FNG<25`，刪除用 `刪提醒 VIX`。須先執行 `20261216_alert_level.sql` 並重新部署 line-webhook。
+- LINE：每日摘要在已有其他內容時多一行「市場溫度」（不會單獨觸發推播）；隨時可傳「市場溫度」查看 VIX、台灣 VIX、恐慌貪婪、美元兌台幣、國際金價的最新讀數（「更多功能」卡片也有按鈕，不需要改選單圖片）；可設提醒，例如 `提醒 VIX>30`、`提醒 台灣VIX>25`、`提醒 FNG<25`，刪除用 `刪提醒 VIX`。須先執行 `20261216_alert_level.sql` 並重新部署 line-webhook。
 
 ### 資料來源與授權（只用免費來源；不會也不應使用任何付費資料）
 

@@ -80,7 +80,7 @@ const TW_QUICK = [qr("台股今日", "台股今日"), qr("台股榜單", "台股
 // rich menu cells, left→right, top→bottom. The image (docs/richmenu.png) is drawn by scripts/make_richmenu.py in the same order.
 const TICK = "(?:[A-Za-z][A-Za-z.\\-]{0,5}|\\d{4,6}[A-Za-z]?)";
 // words that start a command, for "did you mean" suggestions
-const COMMAND_WORDS = ["今日", "榜單", "自選", "週報", "大戶", "台股", "台股今日", "台股週報", "募資", "成績單", "提醒清單", "額度", "重要日期", "通知設定", "產業", "比較", "說明", "更多功能"];
+const COMMAND_WORDS = ["今日", "榜單", "自選", "週報", "大戶", "台股", "台股今日", "台股週報", "募資", "成績單", "提醒清單", "額度", "重要日期", "通知設定", "產業", "比較", "說明", "更多功能", "市場溫度"];
 
 // ── name / alias lookup (stock names in the DB are mostly English; common Chinese names go here) ──
 export const ALIASES = {
@@ -99,6 +99,7 @@ export function parseCommand(raw) {
   if (/^(筆記|我的筆記|筆記列表)$/.test(t)) return { cmd: 'notes', q: '' };
   if (/^(設定選單|setup menu)$/.test(low)) return { cmd: "menu" };
   if (/^(更多功能|功能|工具|more)$/.test(low)) return { cmd: "more" };
+  if (/^(市場溫度|市場情緒|恐慌指數|溫度)$/.test(t)) return { cmd: "temp" };
   // Taiwan: 台股 / 台股 2 / 台股今日 / 台股週報 / 台股成績單 / 台股產業 半導體 / 台股 2330
   const twm = t.match(/^(?:台股|tw)(?![a-z])\s*(.*)$/i);
   if (twm) {
@@ -447,6 +448,7 @@ export function helpText() {
     "提醒 VIX>30／提醒 台灣VIX>25／提醒 FNG<25　市場情緒讀數提醒",
     "提醒清單／刪提醒 NRXS",
     "重要日期　研究卡複查日與台股營收公告期限",
+    "市場溫度　VIX、台灣 VIX、恐慌貪婪、美元兌台幣、國際金價最新讀數",
     "通知設定／關閉台股通知／開啟美股通知　每日摘要開關",
     "",
     "【台股】",
@@ -526,6 +528,27 @@ export function datesCard(cards, now = Date.now()) {
   return flex("重要日期", bubble(body));
 }
 
+// 市場溫度：把 macro_series 各序列最新兩筆整理成一則文字（rows = {series_id: [最新, 前一筆]}）
+const TEMP_SERIES = [["vix", "VIX", 1], ["tw_vix", "台灣 VIX", 1], ["crypto_fng", "加密貨幣恐慌貪婪", 0], ["usdtwd", "美元兌台幣", 2], ["gold_usd", "國際金價（美元／盎司）", 1]];
+const FNG_CN = { "extreme fear": "極度恐慌", fear: "恐慌", neutral: "中立", greed: "貪婪", "extreme greed": "極度貪婪" };
+export function temperatureText(rows, now = new Date()) {
+  const today = new Date(now.getTime() + 8 * 3600000).toISOString().slice(0, 10);
+  const lines = [];
+  for (const [id, name, dec] of TEMP_SERIES) {
+    const r = (rows[id] || [])[0];
+    if (!r || !Number.isFinite(Number(r.value))) continue;
+    const day = String(r.as_of).slice(0, 10), val = Number(r.value);
+    const prev = (rows[id] || [])[1];
+    const diff = prev && Number.isFinite(Number(prev.value)) ? val - Number(prev.value) : null;
+    const lab = id === "crypto_fng" && r.label ? `（${FNG_CN[String(r.label).toLowerCase()] || r.label}）` : "";
+    const chg = diff === null || Math.abs(diff) < 10 ** -dec / 2 ? "" : `　較前一筆 ${diff > 0 ? "+" : ""}${diff.toFixed(dec)}`;
+    const old = (Date.parse(today) - Date.parse(day)) / 86400000 > 7 ? "　資料較舊" : "";
+    lines.push(`${name} ${val.toFixed(dec)}${lab}　${day.slice(5)}${chg}${old}`);
+  }
+  if (!lines.length) return "還沒有市場情緒資料。每日更新後才會出現。";
+  return ["市場溫度", ...lines, "", "來源：FRED、臺灣期交所、alternative.me、gold-api.com（不保證正確）。圖表在儀表板的「市場情緒」分頁；設定警示請點下方按鈕。"].join("\n");
+}
+
 export function moreCard(dash, oneTime = false, tw = false) {
   const btn = (label, text) => ({ type: "button", style: "secondary", height: "sm", flex: 1, action: { type: "message", label, text } });
   const pair = (a, b) => ({ type: "box", layout: "horizontal", spacing: "sm", contents: [a, b] });
@@ -538,8 +561,9 @@ export function moreCard(dash, oneTime = false, tw = false) {
     pair(btn("系統狀態", "系統狀態"), btn("記住這檔", "記住這檔")),
     pair(btn("募資", "募資"), btn("成績單", "成績單")),
     pair(btn("提醒清單", "提醒清單"), btn("額度", "額度")),
+    pair(btn("市場溫度", "市場溫度"), btn("重要日期", "重要日期")),
     pair(btn("台股成績單", "台股成績單"), btn("台股產業", "台股產業")),
-    { type: "box", layout: "horizontal", spacing: "sm", contents: [btn("產業分布", "產業"), btn("重要日期", "重要日期"), btn("全部指令", "說明")] },
+    { type: "box", layout: "horizontal", spacing: "sm", contents: [btn("產業分布", "產業"), btn("全部指令", "說明")] },
     ...(oneTime ? [txt("儀表板按鈕免登入，1 小時內有效、只能用一次。", { size: "xxs", color: "#8a93a6", margin: "md" })] : []),
   ];
   return flex("更多功能", bubble(body, dash ? [dashboardButton()] : null));
@@ -787,6 +811,14 @@ export async function run(cmd, db, ctx) {
     case "help": return withQuick([{ type: "text", text: helpText() }], MAIN_QUICK);
     case "more": {
       return withQuick([moreCard(dash, false, cmd.tw)], cmd.tw ? TW_QUICK.slice(0, 5) : MAIN_QUICK.slice(0, 5));
+    }
+    case "temp": {
+      const rows = {};
+      await Promise.all(TEMP_SERIES.map(async ([id]) => {
+        rows[id] = await db.get(`macro_series?series_id=eq.${id}&order=as_of.desc&limit=2&select=series_id,as_of,value,label`).catch(() => []);
+      }));
+      return withQuick([{ type: "text", text: temperatureText(rows) }],
+        [qr("設 VIX 提醒", "提醒 VIX"), qr("設台灣VIX提醒", "提醒 台灣VIX"), qr("設 FNG 提醒", "提醒 FNG"), qr("儀表板", "儀表板"), qr("今日", "今日")]);
     }
     case "dash": {
       const d = await dashLink(db, dash, cmd.ticker);
