@@ -632,6 +632,58 @@
       .forEach(([from, to]) => { if (from >= end) { n += 1; end = to; } });
     return n;
   }
+  // When does the list miss? 5-day results split by what the benchmark did, plus the worst list weeks. After costs.
+  // Keep in step with conditionsModel in the LINE webhook (cards/report.ts).
+  function conditionsModel(rows, cost) {
+    const r = rows.filter((x) => Number(x.horizon) === 5 && x.excess != null).map((x) => ({ day: String(x.as_of).slice(0, 10), net: Number(x.excess) - cost, bench: Number(x.spy_ret) }));
+    const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+    const side = (a) => (a.length ? { n: a.length, net: mean(a.map((x) => x.net)), win: a.filter((x) => x.net > 0).length / a.length } : null);
+    const weeks = new Map();
+    for (const x of r) {
+      const d = new Date(x.day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+      const k = d.toISOString().slice(0, 10);
+      weeks.set(k, [...(weeks.get(k) || []), x]);
+    }
+    const all = [...weeks.values()].map((a) => { const days = a.map((x) => x.day).sort(); return { from: days[0], to: days[days.length - 1], n: a.length, net: mean(a.map((x) => x.net)), bench: mean(a.map((x) => x.bench)) }; });
+    return { up: side(r.filter((x) => x.bench >= 0)), down: side(r.filter((x) => x.bench < 0)), weeks: all.length,
+      lost: all.filter((w) => w.net < 0).length, worst: all.filter((w) => w.net < 0).sort((a, b) => a.net - b.net).slice(0, 3) };
+  }
+  function conditionsLead(m, bn) {
+    if (!m.up || !m.down || m.up.n < 5 || m.down.n < 5) return '漲跌兩種行情的樣本還不夠';
+    if (m.down.net > 0 && m.up.net < 0) return `${bn}跌的時候贏，漲的時候輸`;
+    if (m.up.net > 0 && m.down.net < 0) return `${bn}漲的時候贏，跌的時候輸`;
+    return m.up.net > 0 ? '漲跌兩種行情都贏' : '漲跌兩種行情都輸';
+  }
+  function captureModel(rows, h) {
+    const r = rows.filter((x) => Number(x.horizon) === h);
+    const sum = (k) => r.reduce((s, x) => s + Number(x[k]), 0);
+    if (!r.length || !sum('tail_n') || !sum('board_n')) return null;
+    const missed = sum('tail_n') - sum('win_board'), chance = sum('board_n') / sum('n');
+    return { h, dates: r.length, runs: independentRuns(r), win: sum('win_board') / sum('tail_n'), lose: sum('lose_board') / sum('tail_n'), chance, cut: sum('win_cut') / r.length,
+      gated: missed ? sum('win_gated') / missed : 0 };
+  }
+  function captureLead(c) {
+    const gap = (c.win - c.lose) / c.chance;
+    return Math.abs(gap) < 0.1 ? '大漲股和大跌股抓到的差不多' : gap > 0 ? '抓到的大漲股比大跌股多' : '踩到的大跌股比大漲股多';
+  }
+  const share = (v) => (v * 100).toFixed(1) + '%';
+  function reportExtras(rows, capture, bn, cost) {
+    const line = (label, v, cls = '') => `<div class="rc-line"><span>${label}</span><span class="${cls}">${v}</span></div>`;
+    const m = conditionsModel(rows, cost), cls = (v) => (v >= 0 ? 'up' : 'down');
+    const side = (label, s) => (s ? line(`${label}（${s.n} 份）`, `${pct1(s.net)}，${Math.round(s.win * 100)}% 有贏`, cls(s.net)) : line(label, '—'));
+    const when = `<div class="rc-card" id="rc-when"><h4>什麼時候失準</h4><p><b>${conditionsLead(m, bn)}</b></p>
+      ${side(`${bn}漲`, m.up)}${side(`${bn}跌`, m.down)}
+      ${m.worst.length ? `<p class="muted">輸最多的週（共 ${m.weeks} 週，${m.lost} 週輸）</p>${m.worst.map((w) => line(`${mdDay(w.from)}–${mdDay(w.to)}，${bn} ${pct1(w.bench)}`, pct1(w.net), 'down')).join('')}` : ''}
+      <details><summary>怎麼算</summary><ul><li>用買進後 5 個交易日、扣成本後，和${bn}的差距。漲跌是看同一段持有期間，事前不會知道。</li><li>相鄰榜單的持有期間重疊，份數不等於獨立樣本。</li></ul></details></div>`;
+    const caps = [5, 20].map((h) => captureModel(capture || [], h)).filter(Boolean);
+    const cap = caps.length ? caps.map((c) => `<div class="rc-card rc-capture"><h4>有沒有抓到大漲股：${c.h} 個交易日 ${c.runs < 12 ? '<span class="rc-tag few">樣本太少</span>' : ''}</h4><p><b>${captureLead(c)}</b></p>
+      ${line('大漲股有進主榜', share(c.win))}${line('大跌股有進主榜', share(c.lose))}${line('亂選會是', share(c.chance))}
+      ${line('漏掉的大漲股', share(1 - c.win))}
+      <details><summary>怎麼算</summary><ul><li>大漲股：當天所有評分股票中，之後 ${c.h} 個交易日報酬最高的 10%（平均要 ${pct1(c.cut)} 以上）；大跌股是最低的 10%。</li>
+      <li>漏掉的大漲股裡，${Math.round(c.gated * 100)}% 本來就在門檻外（股價、成交值、市值或資料不足），其餘是分數不夠。</li><li>波動大的股票容易同時大漲和大跌，所以兩邊要一起看。${c.dates} 份榜單，期間不重疊的只有 ${c.runs} 份。</li></ul></details></div>`).join('')
+      : '<div class="rc-card rc-capture"><h4>有沒有抓到大漲股</h4><p class="muted">還沒有資料，下一次每日更新後會出現。</p></div>';
+    return `<div class="rc-grid" id="rc-extras">${when}${cap}</div>`;
+  }
   async function loadReport(tw = false) {
     const bn = tw ? '加權指數' : 'SPY';
     const key = tw ? 'tw' : 'us';
@@ -642,6 +694,8 @@
     try {
       rows = await pageAll((a, b) => state.sb.from(tw ? 'tw_report_card' : 'report_card').select('*').order('as_of', { ascending: false }).range(a, b));
     } catch (e) { rows = null; }
+    let capture = [];
+    try { capture = await pageAll((a, b) => state.sb.from('capture_card').select('*').eq('market', key).order('as_of', { ascending: false }).order('horizon').range(a, b)); } catch { /* optional block */ }
     if (request !== state.reportRequest) return;
     state.reportLoaded[key] = true;
     if (rows === null) { box.innerHTML = '<p class="muted" role="status">成績單載入失敗，請按「重新載入」重試。若持續失敗，請聯絡管理員確認資料來源。</p>'; return; }
@@ -678,6 +732,7 @@
     const tr = recent.map((x) => `<tr><td>${esc(x.as_of)}</td><td>${x.horizon} 日</td><td>${pct1(Number(x.avg_ret))}</td><td>${pct1(Number(x.spy_ret))}</td><td class="${Number(x.excess) >= 0 ? 'up' : 'down'}">${pct1(Number(x.excess))}</td><td>${Math.round(Number(x.hit_rate) * 100)}%</td><td>${esc(x.best)} ${pct1(Number(x.best_ret))}<br><span class="muted">${esc(x.worst)} ${pct1(Number(x.worst_ret))}</span></td></tr>`).join('');
     box.innerHTML = `<h3>歷史成績單</h3><p class="muted">每天主榜前 20 名在之後的表現。這是即時紀錄，不是回測：榜單當天就存下，之後不改。樣本少時請別當成結論。</p>
       <div class="rc-grid">${cards}</div>
+      ${reportExtras(rows, capture, bn, ROUND_TRIP[key])}
       <div class="chart-wrap"><canvas id="rc-chart"></canvas></div>
       <div class="heat-scroll"><table class="mini rc-table"><thead><tr><th>榜單日</th><th>期間</th><th>平均報酬</th><th>${bn}</th><th>超額</th><th>勝率</th><th>最佳 / 最差</th></tr></thead><tbody>${tr}</tbody></table></div>`;
     const r20 = rows.filter((x) => x.horizon === 20).slice().reverse();

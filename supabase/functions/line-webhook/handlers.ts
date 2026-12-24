@@ -284,8 +284,12 @@ export async function run(cmd, db, ctx) {
       const S = mk(cmd.tw), pre = cmd.tw ? "台股" : "";
       const rows = await db.get(`${S.report}?order=as_of.desc,horizon.asc&limit=400`).catch(() => []);
       if (!rows.length) return say(`${pre}成績單還沒有資料，要累積 5 個交易日以上。`);
-      const buckets = await db.get(`score_bucket_card?market=eq.${cmd.tw ? "tw" : "us"}&order=as_of.desc&limit=3000`).catch(() => []);
-      return [reportCard(rows, buckets, S.bench, pre)];
+      const mkt = cmd.tw ? "tw" : "us";
+      const [buckets, capture] = await Promise.all([
+        db.get(`score_bucket_card?market=eq.${mkt}&order=as_of.desc&limit=3000`).catch(() => []),
+        db.get(`capture_card?market=eq.${mkt}&order=as_of.desc,horizon.asc&limit=400`).catch(() => []),
+      ]);
+      return [reportCard(rows, buckets, S.bench, pre, capture)];
     }
     case "today": {
       const S = mk(cmd.tw);

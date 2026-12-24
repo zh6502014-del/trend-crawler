@@ -346,6 +346,13 @@ task('U60','在榜天數與離榜原因','主榜顯示連續天數；觀察清�
   await stock(p,'WAVE');o.left=await text(p,'#tenure');assert.match(o.left,/分數下降，主要是成長/);assert.match(o.left,/離榜不等於賣出訊號/);
 });
 
+task('U61','成績單：失準時段與漏抓率','美股成績單顯示何時失準、抓到大漲股的比例與亂選基準；台股用自己的資料',['開啟美股成績單','切到台股成績單'],{},async(p,o)=>{
+  await p.locator('[data-tab=report]').first().click();await p.locator('#rc-extras').waitFor();o.us=await text(p,'#rc-extras');
+  assert.match(o.us,/什麼時候失準/);assert.match(o.us,/樣本還不夠/);assert.match(o.us,/大漲股有進主榜\s*10\.0%\s*大跌股有進主榜\s*6\.8%\s*亂選會是\s*7\.9%/);assert.match(o.us,/抓到的大漲股比大跌股多/);
+  await p.locator('[data-market=tw]').first().click();await p.locator('[data-tab=twreport]').first().click();await p.waitForFunction(()=>/加權指數/.test(document.querySelector('#rc-extras')?.textContent||''));
+  o.tw=await text(p,'#rc-extras');assert.match(o.tw,/踩到的大跌股比大漲股多/);
+});
+
 before(async () => {
   const dir = process.env.USABILITY_ASSETS;
   const tableDir = dir || path.dirname(require.resolve('tabulator-tables'));

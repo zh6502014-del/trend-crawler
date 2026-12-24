@@ -12,6 +12,8 @@ import os
 
 import numpy as np
 
+from .capture import save_capture
+
 TOP_N = 20
 HORIZONS = (5, 20)
 LOOKBACK_DAYS = 150
@@ -185,8 +187,15 @@ def run_report(store, today: dt.date | None = None) -> dict:
         splits = fetch_splits(Client(key), min(by_day), max(by_day))
         adjusted, _ = frames_from_bars(by_day, list(tickers), splits)
         closes = {day.date(): row.dropna().to_dict() for day, row in adjusted.iterrows()}
+
+        def closes_for(tickers):  # every scored name, not only the board
+            frame, _ = frames_from_bars(by_day, list(tickers), splits)
+            return {day.date(): row.dropna().to_dict() for day, row in frame.iterrows()}
     else:
         closes = {_d(r["day"]): {t: v[0] for t, v in (r["bars"] or {}).items() if v and v[0] is not None} for r in pd_rows}
+
+        def closes_for(tickers):
+            return closes
     out = compute_report(cohorts, closes, boards=boards)
     buckets = save_buckets(store, board_scores, closes, "SPY", "us")
     if out:
@@ -196,8 +205,9 @@ def run_report(store, today: dt.date | None = None) -> dict:
             print(f"  report: new columns missing ({str(e)[:80]}); saving basic fields. Run the latest schema.sql.")
             base = ("as_of", "horizon", "n", "avg_ret", "spy_ret", "excess", "hit_rate", "best", "best_ret", "worst", "worst_ret", "exit_day")
             store.upsert("report_card", [{k: r[k] for k in base} for r in out], "as_of,horizon")
-    print(f"  report: {len(cohorts)} cohorts, {len(out)} rows, {buckets} bucket rows")
-    return {"cohorts": len(cohorts), "rows": len(out), "bucket_rows": buckets}
+    captured = save_capture(store, "us", list(closes), list(cohorts), closes_for)
+    print(f"  report: {len(cohorts)} cohorts, {len(out)} rows, {buckets} bucket rows, {captured} capture rows")
+    return {"cohorts": len(cohorts), "rows": len(out), "bucket_rows": buckets, "capture_rows": captured}
 
 
 def run_tw_report(store, today: dt.date | None = None) -> dict:
@@ -225,5 +235,6 @@ def run_tw_report(store, today: dt.date | None = None) -> dict:
     buckets = save_buckets(store, board_scores, closes, BENCH, "tw")
     if out:
         save_report(store, "tw_report_card", out)
-    print(f"  tw report: {len(cohorts)} cohorts, {len(out)} rows, {buckets} bucket rows")
-    return {"cohorts": len(cohorts), "rows": len(out), "bucket_rows": buckets}
+    captured = save_capture(store, "tw", list(closes), list(cohorts), lambda _: closes)
+    print(f"  tw report: {len(cohorts)} cohorts, {len(out)} rows, {buckets} bucket rows, {captured} capture rows")
+    return {"cohorts": len(cohorts), "rows": len(out), "bucket_rows": buckets, "capture_rows": captured}

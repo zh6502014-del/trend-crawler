@@ -15,11 +15,14 @@ const today = todaySections([us, { ...us, ticker: "ACOG", rank: 30, score: 60 }]
 const a = { clues: [{ title: "營收持續成長", detail: "營收年增 42.0%。" }], concerns: ["負債高"], gaps: ["缺營收年增"], next: "先核對現金。" };
 const rep = { as_of: "2026-10-20", exit_day: "2026-10-27", horizon: 5, avg_ret: 0.01, spy_ret: 0.02, excess: -0.01, board_ret: 0.01, hit_rate: 0.5, rand_pct: 0.4 };
 const bucket = (b) => ({ as_of: "2026-10-20", horizon: 5, bucket: b, n: 10, avg_ret: 0.01, bench_ret: 0.02, hit_rate: 0.5 });
+const misses = [["2026-11-16", -0.03, 0.01], ["2026-11-17", -0.02, 0.02], ["2026-11-18", -0.02, 0.02], ["2026-11-19", -0.03, 0.01], ["2026-11-20", -0.02, 0.01], ["2026-11-30", 0.06, -0.07], ["2026-12-01", 0.05, -0.07], ["2026-12-02", 0.04, -0.06], ["2026-12-03", 0.05, -0.07], ["2026-12-04", 0.06, -0.07]]
+  .map(([as_of, excess, spy_ret]) => ({ ...rep, as_of, excess, spy_ret, exit_day: "2026-12-11" }));
+const caught = [5, 20].map((horizon) => ({ market: "tw", as_of: "2026-11-16", horizon, exit_day: "2026-11-23", n: 1900, board_n: 150, tail_n: 190, win_board: 19, win_gated: 90, lose_board: 13, lose_gated: 70, win_cut: 0.06 }));
 export const samples = () => ({
   個股: stockCard(us, { tags: ["insider_cluster"] }, "https://x/", { n: 14, first: 60, sectorRank: [2, 30], drivers: "7 日變化來源：成長 +4.0" }), 台股個股: twStockCard(tw, { freshLogin: true, sectorRank: [1, 12] }),
   比較: compareCard(us, { ...us, ticker: "ACOG", name: "Alpha", score: 60, growth: 50 }), 解讀: explainCard(tw, true), 今日: todayCard(today, "資料截至 2026-12-23"), 週報: weekCard(weekSections([us], new Set(["NRXS"])), "週報", "資料截至 2026-12-23", "主榜 1 檔上升、0 檔下降"),
   榜單: topCard([us], "主榜前 10 名"), 大戶: smartListCard([{ ticker: "NRXS", score: 80, tags: ["insider_buy", "new_5pct"] }]), 法人: flowsCard(tw), 法人清單: flowsListCard([tw]), 產業: industryCard([["Biotech", 3]], 30), 募資: raiseCard([{ issuer: "Acme", target_amount: 5e4, max_amount: 1.2e6, filed_at: "2026-12-20", deadline: "2027-03-01" }]),
-  成績單: reportCard([rep], [bucket("80+"), bucket("<60")], "SPY"), 溫度: temperatureCard({ vix: [{ as_of: "2026-12-23", value: 17 }, { as_of: "2026-12-22", value: 18 }] }, new Date("2026-12-24T03:00:00Z")),
+  成績單: reportCard([rep], [bucket("80+"), bucket("<60")], "SPY"), 完整成績單: reportCard(misses, [], "大盤", "台股", caught), 溫度: temperatureCard({ vix: [{ as_of: "2026-12-23", value: 17 }, { as_of: "2026-12-22", value: 18 }] }, new Date("2026-12-24T03:00:00Z")),
   提醒清單: alertsCard([{ ticker: "^VIX", metric: "level", op: ">", value: 30 }]), 設提醒: alertMenuCard("NRXS 提醒", "目前 71.4 分，主榜第 8 名", [["分數>76", "提醒 NRXS 分數>76"]], "提醒 NRXS 分數>76"), 通知: notifyCard({ digest_tw: false }), 設定: preferencesCard({ market: "tw" }),
   額度: quotaCard({ used: 34, limit: 200, cap: 100 }), 狀態: statusCard([{ status: "failed", error_code: "reply_http_500", updated_at: "2026-12-24T01:00:00Z" }], [{ status: "sent", sent_at: "2026-12-23T08:00:00Z" }]), 筆記: notesCard([{ ticker: "2330", note: "關注營收", updated_at: "2026-12-20" }]), 單則筆記: noteCard("2330", ""),
   登入: loginCard("https://x/#t", "2330"), 說明: helpCard(), 工具箱: moreCard("https://x", false, true), 日期: datesCard([], Date.parse("2026-12-24T03:00:00Z")),
@@ -83,4 +86,15 @@ test("one palette for the bot and the daily push; layout only lives in ui.ts and
   for (const f of files) assert.doesNotMatch(fs.readFileSync(new URL(f, dir), "utf8"), /#[0-9a-f]{6}/i, `${f}: use theme.json`);
   assert.doesNotMatch(fs.readFileSync(new URL("handlers.ts", dir), "utf8"), /type: ?["'](text|box|bubble)["']/);
   assert.ok(Object.keys(FLAGS).every((k) => !(k in SIGNALS)));
+});
+
+test("report card says when the list misses and how many big winners it caught", () => {
+  const t = allText(samples().完整成績單);
+  assert.match(t, /大盤跌的時候贏，漲的時候輸/);
+  assert.match(t, /大盤漲（5 份）\n-3\.0%，0% 贏/);
+  assert.match(t, /輸最多的週（2 週中 1 週輸）\n11\/16–11\/20/);
+  assert.match(t, /抓到的大漲股比大跌股多/);
+  assert.match(t, /大漲股有進主榜\n10\.0%\n大跌股有進主榜\n6\.8%\n亂選會是\n7\.9%/);
+  assert.match(t, /約 53% 本來就在門檻外/);
+  assert.doesNotMatch(allText(samples().成績單), /有沒有抓到大漲股/);   // no capture rows yet: the page is left out
 });

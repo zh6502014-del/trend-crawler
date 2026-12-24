@@ -17,6 +17,7 @@ function fixture(options) {
     scores:Array.from({length:20},(_,i)=>({as_of:`2026-09-${String(i+1).padStart(2,'0')}`,score:50+i})),
     price_series:[{ticker:'FINB',series:Array.from({length:20},(_,i)=>[`2026-09-${String(i+1).padStart(2,'0')}`,15+i/2])}],
     report_card:[{as_of:'2026-10-01',horizon:5,n:20,avg_ret:.04,spy_ret:.01,excess:.03,hit_rate:.65,best:'ROBT',best_ret:.15,worst:'BIOX',worst_ret:-.05}],
+    capture_card:[5,20].flatMap(horizon=>[['us',19,13],['tw',12,16]].map(([market,win_board,lose_board])=>({market,horizon,as_of:'2026-09-01',exit_day:'2026-09-08',n:1900,board_n:150,tail_n:190,win_board,win_gated:90,lose_board,lose_gated:70,win_cut:.06}))),
     tw_report_card:[{as_of:'2026-10-02',horizon:5,n:20,avg_ret:.03,spy_ret:.01,excess:.02,hit_rate:.7,best:'2330',best_ret:.12,worst:'2317',worst_ret:-.03}]
   };
   window.__data.user_watch = JSON.parse(localStorage.getItem('usability.watch') || 'null') || window.__data.user_watch;

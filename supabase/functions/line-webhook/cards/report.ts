@@ -62,7 +62,60 @@ export function reportVerdict(horizons, bench) {
   return text + (main.runs < ENOUGH_RUNS ? "，但樣本太少，還不能當結論" : "");
 }
 
-export function reportCard(rows, buckets, bench, pre = "") {
+// When does the list miss? Keep in step with conditionsModel / captureModel in docs/app.js.
+export function conditionsModel(rows, cost) {
+  const r = (rows || []).filter((x) => Number(x.horizon) === 5 && x.excess != null).map((x) => ({ day: String(x.as_of).slice(0, 10), net: Number(x.excess) - cost, bench: Number(x.spy_ret) }));
+  const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+  const side = (a) => (a.length ? { n: a.length, net: mean(a.map((x) => x.net)), win: a.filter((x) => x.net > 0).length / a.length } : null);
+  const weeks = new Map();
+  for (const x of r) {
+    const d = new Date(x.day + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+    const k = d.toISOString().slice(0, 10);
+    weeks.set(k, [...(weeks.get(k) || []), x]);
+  }
+  const all = [...weeks.values()].map((a) => { const days = a.map((x) => x.day).sort(); return { from: days[0], to: days[days.length - 1], n: a.length, net: mean(a.map((x) => x.net)), bench: mean(a.map((x) => x.bench)) }; });
+  return { up: side(r.filter((x) => x.bench >= 0)), down: side(r.filter((x) => x.bench < 0)), weeks: all.length,
+    lost: all.filter((w) => w.net < 0).length, worst: all.filter((w) => w.net < 0).sort((a, b) => a.net - b.net).slice(0, 3) };
+}
+export function conditionsLead(m, bench) {
+  if (!m.up || !m.down || m.up.n < 5 || m.down.n < 5) return "漲跌兩種行情的樣本還不夠";
+  if (m.down.net > 0 && m.up.net < 0) return `${bench}跌的時候贏，漲的時候輸`;
+  if (m.up.net > 0 && m.down.net < 0) return `${bench}漲的時候贏，跌的時候輸`;
+  return m.up.net > 0 ? "漲跌兩種行情都贏" : "漲跌兩種行情都輸";
+}
+export function captureModel(rows, h) {
+  const r = (rows || []).filter((x) => Number(x.horizon) === h);
+  const sum = (k) => r.reduce((s, x) => s + Number(x[k]), 0);
+  if (!r.length || !sum("tail_n") || !sum("board_n")) return null;
+  const missed = sum("tail_n") - sum("win_board");
+  return { h, dates: r.length, runs: independentRuns(r), win: sum("win_board") / sum("tail_n"), lose: sum("lose_board") / sum("tail_n"), chance: sum("board_n") / sum("n"), gated: missed ? sum("win_gated") / missed : 0 };
+}
+export function captureLead(c) {
+  const gap = (c.win - c.lose) / c.chance;
+  return Math.abs(gap) < 0.1 ? "大漲股和大跌股抓到的差不多" : gap > 0 ? "抓到的大漲股比大跌股多" : "踩到的大跌股比大漲股多";
+}
+const share = (v) => (v * 100).toFixed(1) + "%";
+function conditionsPage(rows, bench, cost) {
+  const m = conditionsModel(rows, cost);
+  if (!m.up || !m.down || m.up.n < 5 || m.down.n < 5) return null;   // too few lists of one kind to compare
+  const side = (label, s) => (s ? metric(`${label}（${s.n} 份）`, `${pctFine(s.net)}，${Math.round(s.win * 100)}% 贏`, { strong: true }) : metric(label, "—", { strong: false }));
+  return page({ title: "什麼時候失準", sub: `買進後 5 個交易日，扣成本後和${bench}的差距`, lead: conditionsLead(m, bench), body: [
+    side(`${bench}漲`, m.up), side(`${bench}跌`, m.down),
+    ...(m.worst.length ? [rule(), txt(`輸最多的週（${m.weeks} 週中 ${m.lost} 週輸）`, { weight: "bold", margin: "lg" }), ...m.worst.map((w) => metric(`${md(w.from)}–${md(w.to)}`, `${pctFine(w.net)}（${bench} ${pctFine(w.bench)}）`, { strong: false }))] : []),
+    note("漲跌是看同一段持有期間，事前不會知道。相鄰榜單的期間重疊，份數不等於獨立樣本。"),
+  ] });
+}
+function capturePage(rows) {
+  const cs = [5, 20].map((h) => captureModel(rows, h)).filter(Boolean);
+  if (!cs.length) return null;
+  return page({ title: "有沒有抓到大漲股", sub: "大漲股＝所有評分股票中，之後報酬最高的 10%", lead: captureLead(cs[0]), body: [
+    ...cs.flatMap((c) => [rule(), cells([txt(`買進後 ${c.h} 個交易日`, { weight: "bold", flex: 3 }), txt(c.runs < ENOUGH_RUNS ? "樣本太少" : `${c.runs} 份不重疊`, { size: "xs", align: "end", flex: 2, color: c.runs < ENOUGH_RUNS ? T.warn : T.muted })], { margin: "lg" }),
+      metric("大漲股有進主榜", share(c.win), { strong: true }), metric("大跌股有進主榜", share(c.lose), { strong: true }), metric("亂選會是", share(c.chance), { strong: false })]),
+    note(`漏掉的大漲股裡，約 ${Math.round(cs[0].gated * 100)}% 本來就在門檻外（太小、成交太少或資料不足），其餘是分數不夠。波動大的股票容易同時大漲和大跌，兩邊要一起看。`),
+  ] });
+}
+
+export function reportCard(rows, buckets, bench, pre = "", capture = []) {
   const tw = pre === "台股", m = reportModel(rows, buckets, ROUND_TRIP[tw ? "tw" : "us"]);
   if (!m.horizons.length) return say(`${pre}成績單還沒有資料，要累積 5 個交易日以上。`)[0];
   const hs = [...m.horizons].sort((a, b) => a.h - b.h), verdict = reportVerdict(hs, bench);
@@ -88,5 +141,7 @@ export function reportCard(rows, buckets, bench, pre = "") {
   return card(`${pre}成績單：${verdict}`,
     page({ title: `${pre}成績單`, sub: days.length ? `主榜前 20 名 · 榜單日 ${md(days[0])}–${md(days[days.length - 1])}` : null, lead: verdict, body: front }),
     grades.length ? page({ title: "分數越高越好嗎", sub: `各分數區間贏${bench}多少（未扣成本）`, body: [...grades, note("橘色＝不到 30 筆，別當結論。同一檔會在相鄰日重複計入。")] }) : null,
+    (rows || []).length ? conditionsPage(rows, bench, ROUND_TRIP[tw ? "tw" : "us"]) : null,
+    capturePage(capture),
     page({ title: "怎麼看這張表", body: help }));
 }
