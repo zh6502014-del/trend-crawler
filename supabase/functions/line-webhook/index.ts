@@ -13,7 +13,11 @@ const env = (k) => (typeof Deno !== "undefined" ? Deno.env.get(k) : process.env[
 
 const TAGS = { insider_cluster: "內部人群買", insider_buy: "內部人買進", activist_13d: "13D 積極持有", new_5pct: "新增 5% 持有人" };
 const FLAGS = { short_runway: "現金撐不久", deep_loss: "虧損嚴重", high_debt: "高負債", dilution: "稀釋", thin_volume: "成交量薄",
-  micro_cap: "微型股", crowded: "擁擠", data_thin: "資料不足", high_pledge: "董監設質高", rev_high: "營收創高", trust_buy: "投信連買", multi_signal: "多訊號共振", insider_selling: "內部人申報轉讓" };
+  micro_cap: "微型股", crowded: "擁擠", data_thin: "資料不足", high_pledge: "董監設質高", insider_selling: "內部人申報轉讓",
+  stale_fundamentals: "基本面待更新", revenue_history_short: "營收歷史待補", stale_revenue: "營收月份過期" };
+// Positive labels: shown as signals, never under 風險.
+const SIGNALS = { inst_buy: "法人買超", trust_buy: "投信連買", rev_high: "營收創高", multi_signal: "多訊號共振" };
+const splitFlags = (flags) => ({ signals: (flags || []).filter((f) => SIGNALS[f]).map((f) => SIGNALS[f]), risks: (flags || []).filter((f) => !SIGNALS[f]).map((f) => FLAGS[f] || f) });
 const COLORS = { growth: "#2fbf8f", validated: "#6f86f2", accessibility: "#f2b44a", attention: "#ee6a7b" };
 
 // ── formatting helpers ──────────────────────────────────────────────────────
@@ -172,22 +176,20 @@ export function parseCommand(raw) {
 
 // ── flex builders ───────────────────────────────────────────────────────────
 const txt = (text, o = {}) => ({ type: "text", text: String(text), wrap: true, size: "sm", ...o });
-const row = (label, value, o = {}) => ({
-  type: "box", layout: "horizontal", contents: [txt(label, { color: "#8a93a6", flex: 3 }), txt(value, { align: "end", flex: 4, ...o })],
-});
 const bar = (label, value, color) => ({
-  type: "box", layout: "vertical", spacing: "xs", margin: "sm", contents: [
-    { type: "box", layout: "horizontal", contents: [txt(label, { size: "xs", color: "#8a93a6" }), txt(num(value, 0), { size: "xs", align: "end" })] },
-    { type: "box", layout: "vertical", height: "6px", backgroundColor: "#2a3142", cornerRadius: "3px", contents: [
+  type: "box", layout: "horizontal", spacing: "md", margin: "sm", alignItems: "center", contents: [
+    txt(label, { size: "xs", flex: 2, color: "#8a93a6" }),
+    { type: "box", layout: "vertical", flex: 6, height: "6px", backgroundColor: "#2a3142", cornerRadius: "3px", contents: [
       { type: "box", layout: "vertical", width: Math.max(2, Math.min(100, Math.round(value || 0))) + "%", height: "6px", backgroundColor: color, cornerRadius: "3px", contents: [{ type: "filler" }] },
     ] },
+    txt(num(value, 0), { size: "xs", flex: 1, align: "end", weight: "bold", color: "#eef1f8" }),
   ],
 });
 const bubble = (body, footer) => ({
   type: "bubble", size: "mega",
   styles: { body: { backgroundColor: "#141a28" }, footer: { backgroundColor: "#141a28" } },
-  body: { type: "box", layout: "vertical", spacing: "sm", contents: body },
-  ...(footer ? { footer: { type: "box", layout: "vertical", contents: footer } } : {}),
+  body: { type: "box", layout: "vertical", spacing: "sm", paddingAll: "16px", contents: body },
+  ...(footer ? { footer: { type: "box", layout: "vertical", spacing: "sm", paddingAll: "12px", contents: footer } } : {}),
 });
 const flex = (altText, contents) => ({ type: "flex", altText: String(altText).slice(0, 380), contents });
 const link = (url, label) => ({ type: "button", style: "primary", height: "sm", color: "#4f6cf0", action: { type: "uri", label, uri: url } });
@@ -212,31 +214,47 @@ const sectionHead = (t, color = FG) => txt(t, { size: "sm", weight: "bold", colo
 const tapBox = (contents, text) => ({ type: "box", layout: "horizontal", spacing: "sm", margin: "sm", action: { type: "message", label: String(text).slice(0, 20), text }, contents });
 const footBtn = (label, text) => ({ type: "button", style: "secondary", height: "sm", margin: "sm", action: { type: "message", label: String(label).slice(0, 20), text } });
 
+// Two facts per line keeps a stock card within about one phone screen.
+const fact = (label, value, o = {}) => ({ type: "box", layout: "vertical", flex: 1, contents: [txt(label, { size: "xxs", color: MUTE }), txt(value, { size: "sm", weight: "bold", color: FG, ...o })] });
+const facts = (list) => {
+  const out = [];
+  for (let i = 0; i < list.length; i += 2) out.push(cells([fact(...list[i]), list[i + 1] ? fact(...list[i + 1]) : { type: "filler" }], { margin: "md" }));
+  return out;
+};
+// Coloured labels, three per line.
+const chipRows = (labels, color) => {
+  const out = [];
+  for (let i = 0; i < labels.length; i += 3) out.push(cells(labels.slice(i, i + 3).map((l) => ({ type: "box", layout: "vertical", flex: 0, paddingStart: "8px", paddingEnd: "8px", paddingTop: "3px", paddingBottom: "3px",
+    cornerRadius: "6px", backgroundColor: "#222b40", contents: [txt(l, { size: "xs", color, wrap: false })] })), i ? {} : { margin: "md" }));
+  return out;
+};
+const flagBlock = (title, labels, color) => (labels.length ? [txt(title, { size: "xxs", color: MUTE, margin: "lg" }), ...chipRows(labels, color)] : []);
+const deltaText = (d) => (d == null || !isFinite(d) || Math.abs(d) < 0.05 ? "" : (d > 0 ? "▲ " : "▼ ") + Math.abs(d).toFixed(1));
+const delta7 = (r) => (r.score_7d != null && r.score != null ? r.score - r.score_7d : null);
+const scoreHead = (s, title, sub, main) => { const d = deltaText(delta7(s)); return { type: "box", layout: "horizontal", spacing: "md", contents: [
+  { type: "box", layout: "vertical", flex: 5, contents: [txt(title, { size: "xl", weight: "bold", color: FG }), ...(sub ? [txt(sub, { size: "xs", color: MUTE })] : [])] },
+  { type: "box", layout: "vertical", flex: 3, contents: [txt(num(s.score), { size: "xxl", weight: "bold", align: "end", color: FG }),
+    txt((main ? "主榜 #" : "觀察 #") + s.rank, { size: "xs", align: "end", color: MUTE }),
+    ...(d ? [txt("7 日 " + d, { size: "xs", align: "end", color: signColor(delta7(s)) })] : [])] },
+] }; };
+const pillars = (s) => [bar("成長", s.growth, COLORS.growth), bar("驗證", s.validated, COLORS.validated), bar("進場", s.accessibility, COLORS.accessibility), bar("擁擠", s.attention, COLORS.attention),
+  txt("擁擠越高，總分扣越多", { size: "xxs", color: MUTE })];
+const trend = (s, extra) => [
+  ...(extra.spark ? [extra.spark, txt(`近 ${extra.n} 日分數 ${num(extra.first, 0)} → ${num(s.score, 0)}`, { size: "xxs", color: MUTE })] : []),
+  ...(extra.drivers ? [txt(extra.drivers, { size: "xs", color: MUTE })] : [])];
 
 export function deepLink(base, ticker) { return base ? base.replace(/\/?$/, "/") + "#t=" + encodeURIComponent(ticker) : ""; }
 
 export function stockCard(s, smart, dash, extra = {}) {
   const tags = (smart && smart.tags || []).map((t) => TAGS[t] || t);
-  const flags = (s.flags || []).map((f) => FLAGS[f] || f);
-  const delta = s.score_7d != null ? s.score - s.score_7d : null;
+  const { signals, risks } = splitFlags(s.flags);
   const body = [
-    { type: "box", layout: "horizontal", contents: [
-      { type: "box", layout: "vertical", flex: 4, contents: [txt(s.ticker, { size: "xl", weight: "bold", color: "#eef1f8" }), txt(s.name || "", { size: "xs", color: "#8a93a6" })] },
-      { type: "box", layout: "vertical", flex: 2, contents: [txt(num(s.score), { size: "xxl", weight: "bold", align: "end", color: "#eef1f8" }),
-        txt(s.board === "main" ? "主榜 #" + s.rank : "觀察 #" + s.rank, { size: "xs", align: "end", color: "#8a93a6" })] },
-    ] },
-    ...(extra.spark ? [extra.spark, txt(`近 ${extra.n} 日分數 ${num(extra.first, 0)} → ${num(s.score, 0)}`, { size: "xs", color: "#8a93a6" })] : []),
-    ...(delta != null ? [txt("7 日分數 " + (delta >= 0 ? "+" : "") + num(delta), { size: "xs", color: delta >= 0 ? "#2fbf8f" : "#ee6a7b" })] : []),
-    ...(extra.drivers ? [txt(extra.drivers, { size: "xs", color: "#8a93a6" })] : []),
-    { type: "separator", margin: "md", color: "#2a3142" },
-    bar("成長", s.growth, COLORS.growth), bar("驗證", s.validated, COLORS.validated),
-    bar("進場", s.accessibility, COLORS.accessibility), bar("擁擠（越高越擠）", s.attention, COLORS.attention),
-    { type: "separator", margin: "md", color: "#2a3142" },
-    row("營收年增", pct(s.rev_yoy)), row("6 個月強度", pct(s.rs_6m)), row("市值", usd(s.mkt_cap)), row("日成交額", usd(s.dollar_vol)),
-    row("產業", s.sector || "—"),
-    ...(extra.sectorRank ? [row("產業內排名", `第 ${extra.sectorRank[0]} / ${extra.sectorRank[1]}`)] : []),
-    ...(tags.length ? [row("大戶", tags.join("、"), { color: "#2fbf8f", weight: "bold" })] : []),
-    ...(flags.length ? [row("風險", flags.join("、"), { color: "#ee6a7b" })] : []),
+    scoreHead(s, s.ticker, [s.name, s.sector].filter(Boolean).join(" · "), s.board === "main"),
+    ...trend(s, extra), rule(), ...pillars(s), rule(),
+    ...facts([["營收年增", pct(s.rev_yoy), { color: signColor(s.rev_yoy) }], ["6 個月強度", pct(s.rs_6m), { color: signColor(s.rs_6m) }],
+      ["市值", usd(s.mkt_cap)], ["日成交額", usd(s.dollar_vol)],
+      ...(extra.sectorRank ? [["產業內排名", `第 ${extra.sectorRank[0]} / ${extra.sectorRank[1]}`]] : [])]),
+    ...flagBlock("大戶與訊號", [...tags, ...signals], UP), ...flagBlock("風險與資料", risks, DOWN),
     dataLine(s.as_of),
   ];
   const url = extra.url || deepLink(dash, s.ticker);
@@ -386,7 +404,7 @@ export function compareCard(A, B, tw = false) {
     ] };
   };
   const body = [
-    { type: "box", layout: "horizontal", contents: [txt("", { flex: 3 }), txt(A.ticker, { flex: 3, align: "end", weight: "bold", size: "lg", color: "#eef1f8" }), txt(B.ticker, { flex: 3, align: "end", weight: "bold", size: "lg", color: "#eef1f8" })] },
+    { type: "box", layout: "horizontal", contents: [txt("項目", { flex: 3, size: "xs", color: MUTE }), txt(A.ticker, { flex: 3, align: "end", weight: "bold", size: "lg", color: "#eef1f8" }), txt(B.ticker, { flex: 3, align: "end", weight: "bold", size: "lg", color: "#eef1f8" })] },
     { type: "separator", margin: "md", color: "#2a3142" },
     line("分數", (r) => r.score), line("排名", (r) => (r.board === "main" || r.board === "tw_main" ? r.rank : null), false),
     line("成長", (r) => r.growth), line("驗證", (r) => r.validated), line("進場", (r) => r.accessibility), line("擁擠", (r) => r.attention, false),
@@ -398,43 +416,59 @@ export function compareCard(A, B, tw = false) {
 
 // Taiwan stock card: monthly revenue instead of quarterly, NT$, 上市/上櫃, no smart-money layer
 export function twStockCard(s, extra = {}) {
-  const flags = (s.flags || []).filter((f) => f !== "inst_buy").map((f) => FLAGS[f] || f);
-  const instBuy = (s.flags || []).includes("inst_buy");
-  const tone = (v) => ({ color: v > 0 ? "#2fbf8f" : v < 0 ? "#ee6a7b" : "#eef1f8" });
-  const delta = s.score_7d != null ? s.score - s.score_7d : null;
+  const { signals, risks } = splitFlags(s.flags);
+  const color = (v) => ({ color: signColor(v) });
   const body = [
-    { type: "box", layout: "horizontal", contents: [
-      { type: "box", layout: "vertical", flex: 4, contents: [txt(s.ticker + "  " + (s.name || ""), { size: "lg", weight: "bold", color: "#eef1f8" }),
-        txt(["台股", EXCH[s.exchange] || s.exchange, s.sector].filter(Boolean).join(" · "), { size: "xs", color: "#8a93a6" })] },
-      { type: "box", layout: "vertical", flex: 2, contents: [txt(num(s.score), { size: "xxl", weight: "bold", align: "end", color: "#eef1f8" }),
-        txt(s.board === "tw_main" ? "主榜 #" + s.rank : "觀察 #" + s.rank, { size: "xs", align: "end", color: "#8a93a6" })] },
-    ] },
-    ...(extra.spark ? [extra.spark, txt(`近 ${extra.n} 日分數 ${num(extra.first, 0)} → ${num(s.score, 0)}`, { size: "xs", color: "#8a93a6" })] : []),
-    ...(delta != null ? [txt("7 日分數 " + (delta >= 0 ? "+" : "") + num(delta), { size: "xs", color: delta >= 0 ? "#2fbf8f" : "#ee6a7b" })] : []),
-    ...(extra.drivers ? [txt(extra.drivers, { size: "xs", color: "#8a93a6" })] : []),
-    { type: "separator", margin: "md", color: "#2a3142" },
-    bar("成長", s.growth, COLORS.growth), bar("驗證", s.validated, COLORS.validated),
-    bar("進場", s.accessibility, COLORS.accessibility), bar("擁擠（越高越擠）", s.attention, COLORS.attention),
-    { type: "separator", margin: "md", color: "#2a3142" },
-    row("股價", s.price != null ? "NT$ " + num(s.price, 2) : "—"),
-    row("月營收年增" + (s.ym ? `（${s.ym}）` : ""), pct(s.rev_yoy)), row("累計營收年增", pct(s.rev_cum_yoy)),
-    row("6 個月強度（對大盤）", pct(s.rs_6m)), row("市值", twd(s.mkt_cap)), row("日成交值", twd(s.dollar_vol)),
-    ...(s.inst_20d != null ? [row("三大法人 20 日（佔量）", spct(s.inst_20d), tone(s.inst_20d))] : []),
-    ...(s.foreign_20d != null || s.trust_20d != null ? [row("外資／投信 20 日", spct(s.foreign_20d) + "／" + spct(s.trust_20d))] : []),
-    ...(s.pledge_ratio != null ? [row("董監設質", (s.pledge_ratio * 100).toFixed(0) + "%", s.pledge_ratio >= 0.3 ? { color: "#ee6a7b" } : {})] : []),
-    ...(instBuy ? [row("訊號", "法人買超", { color: "#2fbf8f", weight: "bold" })] : []),
-    ...(extra.sectorRank ? [row("產業內排名", `第 ${extra.sectorRank[0]} / ${extra.sectorRank[1]}`)] : []),
-    ...(flags.length ? [row("風險", flags.join("、"), { color: "#ee6a7b" })] : []),
+    scoreHead(s, s.ticker + "  " + (s.name || ""), ["台股", EXCH[s.exchange] || s.exchange, s.sector].filter(Boolean).join(" · "), s.board === "tw_main"),
+    ...trend(s, extra), rule(), ...pillars(s), rule(),
+    ...facts([["月營收年增" + (s.ym ? `（${s.ym}）` : ""), pct(s.rev_yoy), color(s.rev_yoy)], ["累計營收年增", pct(s.rev_cum_yoy), color(s.rev_cum_yoy)],
+      ["6 個月強度（對大盤）", pct(s.rs_6m), color(s.rs_6m)], ["股價", s.price != null ? "NT$ " + num(s.price, 2) : "—"],
+      ["市值", twd(s.mkt_cap)], ["日成交值", twd(s.dollar_vol)],
+      ...(s.inst_20d != null ? [["三大法人 20 日（佔量）", spct(s.inst_20d), color(s.inst_20d)]] : []),
+      ...(s.foreign_20d != null || s.trust_20d != null ? [["外資／投信 20 日", spct(s.foreign_20d) + "／" + spct(s.trust_20d)]] : []),
+      ...(s.pledge_ratio != null ? [["董監設質", (s.pledge_ratio * 100).toFixed(0) + "%", s.pledge_ratio >= 0.3 ? { color: DOWN } : {}]] : []),
+      ...(extra.sectorRank ? [["產業內排名", `第 ${extra.sectorRank[0]} / ${extra.sectorRank[1]}`]] : [])]),
+    ...flagBlock("訊號", signals, UP), ...flagBlock("風險與資料", risks, DOWN),
     dataLine(s.as_of, true),
   ];
   return flex(`${s.ticker} ${s.name || ""} 分數 ${num(s.score)}`, bubble(body, extra.freshLogin ? [dashboardButton(s.ticker)] : extra.url ? [link(extra.url, "在儀表板開啟")] : null));
 }
 
 export function topCard(rows, title) {
-  const body = [txt(title, { size: "md", weight: "bold", color: "#eef1f8" }), txt("點一列看詳細", { size: "xs", color: "#8a93a6" })];
-  rows.forEach((r) => body.push(tapRow("#" + r.rank, r.ticker + "  " + (r.name || "").slice(0, 16), num(r.score), r.ticker)));
-  if (rows[0] && rows[0].as_of) body.push(dataLine(rows[0].as_of, String(rows[0].board || "").startsWith("tw")));
+  const tw = String(rows[0]?.board || "").startsWith("tw");
+  const body = [...titleBlock(title, "點一列看詳細 · 右側為分數與 7 日變化")];
+  rows.forEach((r) => {
+    const d = deltaText(delta7(r));
+    const sub = [tw ? "" : (r.name || "").slice(0, 24), r.rev_yoy != null ? "營收 " + pct(r.rev_yoy) : ""].filter(Boolean).join(" · ");
+    body.push(rule(), tapBox([txt(String(r.rank ?? "—"), { flex: 1, size: "sm", color: MUTE }),
+      { type: "box", layout: "vertical", flex: 6, contents: [txt(tw ? `${r.ticker}  ${(r.name || "").slice(0, 10)}` : r.ticker, { weight: "bold", color: FG }),
+        ...(sub ? [txt(sub, { size: "xxs", color: MUTE, wrap: false })] : [])] },
+      { type: "box", layout: "vertical", flex: 3, contents: [txt(num(r.score), { weight: "bold", align: "end", color: FG }), ...(d ? [txt(d, { size: "xxs", align: "end", color: signColor(delta7(r)) })] : [])] },
+    ], r.ticker));
+  });
+  if (rows[0] && rows[0].as_of) body.push(dataLine(rows[0].as_of, tw));
   return flex(title, bubble(body));
+}
+
+// 說明：可直接點的指令做成按鈕，需要自己打字的放範例。altText／純文字版沿用 helpText()。
+const HELP = [
+  ["查股票", [["個股卡片", "NRXS 或 2330"], ["用名稱找", "輝達、台積電"], ["兩檔並排", "比較 NRXS ACOG"], ["評分重點", "解讀 2330"]], [["個股解讀", "個股解讀"]]],
+  ["每天看", [["翻頁", "榜單 2、台股 2"], ["看產業", "台股產業 半導體"]], [["美股今日", "今日"], ["台股今日", "台股今日"], ["美股週報", "週報"], ["台股週報", "台股週報"], ["美股大戶", "大戶"], ["台股法人", "台股法人"]]],
+  ["自選與提醒", [["加自選（可多檔）", "加 NRXS 2330"], ["移除", "刪 NRXS"], ["寫筆記", "筆記 2330 內容"], ["股票提醒", "提醒 NRXS 分數>70"], ["情緒提醒", "提醒 VIX>30"], ["刪提醒", "刪提醒 NRXS"]], [["提醒清單", "提醒清單"], ["通知設定", "通知設定"]]],
+  ["研究與設定", [["研究單檔", "研究 2330"], ["預設市場", "預設台股"], ["重設對話", "新話題"]], [["研究雷達", "研究雷達"], ["我的研究", "我的研究"], ["重要日期", "重要日期"], ["市場溫度", "市場溫度"], ["我的設定", "我的設定"], ["系統狀態", "系統狀態"]]],
+];
+const chipBtn = (label, text) => ({ type: "box", layout: "vertical", flex: 1, paddingAll: "10px", cornerRadius: "8px", backgroundColor: "#222b40",
+  action: { type: "message", label: String(label).slice(0, 20), text }, contents: [txt(label, { size: "sm", align: "center", color: FG, wrap: false })] });
+const chipGrid = (list) => {
+  const out = [];
+  for (let i = 0; i < list.length; i += 2) out.push(cells([chipBtn(...list[i]), list[i + 1] ? chipBtn(...list[i + 1]) : { type: "filler" }]));
+  return out;
+};
+export function helpCard() {
+  const pages = HELP.map(([title, examples, taps], i) => bubble([...titleBlock(title, `使用說明 ${i + 1} / ${HELP.length} · 查詢都免費`), rule(),
+    ...examples.map(([what, how]) => cells([txt(what, { size: "xs", flex: 4, color: MUTE }), txt(how, { size: "sm", flex: 6, color: FG })], { margin: "md" })),
+    txt("直接點", { size: "xxs", color: MUTE, margin: "lg" }), ...chipGrid(taps)]));
+  return flex("使用說明：查股票、每天看、自選與提醒、研究與設定", { type: "carousel", contents: pages });
 }
 
 export function helpText() {
@@ -563,24 +597,41 @@ export function temperatureText(rows, now = new Date()) {
   return ["市場溫度", ...lines, "", "來源：FRED、臺灣期交所、alternative.me、gold-api.com（不保證正確）。圖表在儀表板的「市場情緒」分頁；設定警示請點下方按鈕。"].join("\n");
 }
 
+// 選單上已經有的（今日、榜單、自選、解讀、筆記）不重複放。
 export function moreCard(dash, oneTime = false, tw = false) {
-  const btn = (label, text) => ({ type: "button", style: "secondary", height: "sm", flex: 1, action: { type: "message", label, text } });
-  const pair = (a, b) => ({ type: "box", layout: "horizontal", spacing: "sm", contents: [a, b] });
+  const group = (title, list) => [sectionHead(title, "#8ea5ff"), ...chipGrid(list)];
   const body = [
-    txt(`${tw ? '台股' : '美股'}工具箱`, { size: "md", weight: "bold", color: "#eef1f8" }),
-    pair(btn("每週變化", tw ? "台股週報" : "美股 週報"), btn(tw ? "法人動向" : "大戶動向", tw ? "台股法人" : "美股 大戶")),
-    pair(btn("個股解讀", "個股解讀"), btn("我的筆記", "我的筆記")),
-    pair(btn("研究雷達", tw ? "台股研究雷達" : "美股研究雷達"), btn("成長估值", "台股成長估值")),
-    pair(btn("我的研究", tw ? "台股我的研究" : "美股我的研究"), btn("我的設定", "我的設定")),
-    pair(btn("系統狀態", "系統狀態"), btn("記住這檔", "記住這檔")),
-    pair(btn("募資", "募資"), btn("成績單", "成績單")),
-    pair(btn("提醒清單", "提醒清單"), btn("額度", "額度")),
-    pair(btn("市場溫度", "市場溫度"), btn("重要日期", "重要日期")),
-    pair(btn("台股成績單", "台股成績單"), btn("台股產業", "台股產業")),
-    { type: "box", layout: "horizontal", spacing: "sm", contents: [btn("產業分布", "產業"), btn("全部指令", "說明")] },
+    ...titleBlock(`${tw ? '台股' : '美股'}工具箱`),
+    ...group("看市場", [["每週變化", tw ? "台股週報" : "美股 週報"], [tw ? "法人動向" : "大戶動向", tw ? "台股法人" : "美股 大戶"],
+      ["產業分布", tw ? "台股產業" : "產業"], ["成績單", tw ? "台股成績單" : "成績單"], ["市場溫度", "市場溫度"], tw ? ["成長估值", "台股成長估值"] : ["未上市募資", "募資"]]),
+    ...group("做研究", [["研究雷達", tw ? "台股研究雷達" : "美股研究雷達"], ["我的研究", tw ? "台股我的研究" : "美股我的研究"], ["重要日期", "重要日期"], ["記住這檔", "記住這檔"]]),
+    ...group("提醒與設定", [["提醒清單", "提醒清單"], ["通知設定", "通知設定"], ["我的設定", "我的設定"], ["推播額度", "額度"], ["系統狀態", "系統狀態"], ["使用說明", "說明"]]),
     ...(oneTime ? [txt("儀表板按鈕免登入，1 小時內有效、只能用一次。", { size: "xxs", color: "#8a93a6", margin: "md" })] : []),
   ];
   return flex("更多功能", bubble(body, dash ? [dashboardButton()] : null));
+}
+
+export function temperatureCard(rows, now = new Date()) {
+  const today = new Date(now.getTime() + 8 * 3600000).toISOString().slice(0, 10);
+  const body = titleBlock("市場溫度", "最新讀數與前一筆比較");
+  let n = 0;
+  for (const [id, name, dec] of TEMP_SERIES) {
+    const [r, prev] = rows[id] || [];
+    if (!r || !Number.isFinite(Number(r.value))) continue;
+    n++;
+    const day = String(r.as_of).slice(0, 10), val = Number(r.value);
+    const diff = prev && Number.isFinite(Number(prev.value)) ? val - Number(prev.value) : null;
+    const chg = diff === null || Math.abs(diff) < 10 ** -dec / 2 ? "持平" : (diff > 0 ? "▲ " : "▼ ") + Math.abs(diff).toFixed(dec);
+    const lab = id === "crypto_fng" && r.label ? FNG_CN[String(r.label).toLowerCase()] || r.label : "";
+    const old = (Date.parse(today) - Date.parse(day)) / 86400000 > 7;
+    body.push(rule(), cells([
+      { type: "box", layout: "vertical", flex: 7, contents: [txt(name, { size: "sm", color: FG }), txt(day.slice(5) + (old ? " · 資料較舊" : ""), { size: "xxs", color: old ? WARN : MUTE })] },
+      { type: "box", layout: "vertical", flex: 4, contents: [txt(val.toFixed(dec) + (lab ? " " + lab : ""), { weight: "bold", align: "end", color: FG }), txt(diff === null ? "—" : chg, { size: "xxs", align: "end", color: MUTE })] },
+    ]));
+  }
+  if (!n) return { type: "text", text: temperatureText({}) };
+  body.push(rule(), noteTxt("來源：FRED、臺灣期交所、alternative.me、gold-api.com，不保證正確。圖表在儀表板的「市場情緒」分頁。"));
+  return flex("市場溫度", bubble(body));
 }
 
 // ── data access (Supabase REST, service role) ───────────────────────────────
@@ -653,7 +704,7 @@ export function todaySections(cur, prev, watchRows, smart, raises) {
   for (const r of watchRows.cur) {
     const q = watchRows.prev.find((x) => x.ticker === r.ticker);
     if (q && q.score != null && r.score != null && Math.abs(r.score - q.score) >= 5) wl.push(`${r.ticker} ${q.score.toFixed(0)}→${r.score.toFixed(0)}`);
-    else if (q && q.board !== r.board) wl.push(`${r.ticker} ${r.board === "main" ? "進入主榜" : "掉出主榜"}`);
+    else if (q && q.board !== r.board) wl.push(`${r.ticker} ${/main$/.test(r.board) ? "進入主榜" : "掉出主榜"}`);
   }
   if (wl.length) out.push({ label: "自選異動", tone: WARN, text: wl.join("、") });
   if (raises.length) out.push({ label: "新的 Reg CF 募資", tone: FG, text: raises.slice(0, 6).map((r) => r.issuer || "?").join("、") });
@@ -810,7 +861,11 @@ export async function run(cmd, db, ctx) {
       const uid = await db.ownerId(), q = cleanName(cmd.q);
       const rows = await db.get(`user_watch?user_id=eq.${uid}&note=neq.&select=ticker,note,updated_at&order=updated_at.desc&limit=10${q ? '&note=ilike.*' + enc(q) + '*' : ''}`);
       if (!rows.length) return [{ type: 'text', text: q ? `沒有符合「${q}」的筆記。` : '還沒有筆記。例：筆記 2330 關注下次營收。' }];
-      return withQuick([{ type: 'text', text: '最近筆記（最多 10 筆）：\n' + rows.map((r) => `${r.ticker}：${r.note.slice(0, 200)}`).join('\n\n') }], rows.map((r) => qr(r.ticker, '讀筆記 ' + r.ticker)));
+      const body = titleBlock(q ? `筆記：${q}` : '我的筆記', '最近 10 筆 · 點一則看全文');
+      rows.forEach((r) => body.push(rule(), { type: 'box', layout: 'vertical', margin: 'md', action: { type: 'message', label: r.ticker, text: '讀筆記 ' + r.ticker }, contents: [
+        cells([txt(r.ticker, { weight: 'bold', flex: 4, color: FG }), colCell(String(r.updated_at || '').slice(0, 10), { flex: 3, size: 'xxs', color: MUTE })], { margin: 'none' }),
+        txt(r.note.slice(0, 200), { size: 'xs', color: '#c3cadb', maxLines: 3 })] }));
+      return withQuick([flex('我的筆記', bubble(body))], rows.map((r) => qr(r.ticker, '讀筆記 ' + r.ticker)));
     }
     case 'readnote': case 'clearnote': {
       const uid = await db.ownerId();
@@ -822,7 +877,7 @@ export async function run(cmd, db, ctx) {
       const row = (await db.get(path + '&select=note&limit=1'))[0];
       return withQuick([{ type: 'text', text: `${cmd.ticker} 筆記：\n${row?.note || '尚未記錄。'}\n\n輸入「筆記 ${cmd.ticker} 內容」可更新。` }], [qr('查看股票', cmd.ticker)]);
     }
-    case "help": return withQuick([{ type: "text", text: helpText() }], MAIN_QUICK);
+    case "help": return withQuick([helpCard()], MAIN_QUICK);
     case "more": {
       return withQuick([moreCard(dash, false, cmd.tw)], cmd.tw ? TW_QUICK.slice(0, 5) : MAIN_QUICK.slice(0, 5));
     }
@@ -831,7 +886,7 @@ export async function run(cmd, db, ctx) {
       await Promise.all(TEMP_SERIES.map(async ([id]) => {
         rows[id] = await db.get(`macro_series?series_id=eq.${id}&order=as_of.desc&limit=2&select=series_id,as_of,value,label`).catch(() => []);
       }));
-      return withQuick([{ type: "text", text: temperatureText(rows) }],
+      return withQuick([temperatureCard(rows)],
         [qr("設 VIX 提醒", "提醒 VIX"), qr("設台灣VIX提醒", "提醒 台灣VIX"), qr("設 FNG 提醒", "提醒 FNG"), qr("儀表板", "儀表板"), qr("今日", "今日")]);
     }
     case "dash": {
@@ -986,8 +1041,11 @@ export async function run(cmd, db, ctx) {
     case "raise": {
       const rows = await db.get("fundraises?order=filed_at.desc&limit=6");
       if (!rows.length) return [{ type: "text", text: "還沒有 Reg CF 資料。" }];
-      const lines = rows.map((r) => `${r.issuer || r.cik}\n  申報 ${r.filed_at}　目標 ${usd(r.target_amount)}　上限 ${usd(r.max_amount)}${r.deadline ? "　截止 " + r.deadline + daysLeft(r.deadline) : ""}`);
-      return [{ type: "text", text: "最近的 Reg CF 募資：\n" + lines.join("\n") }];
+      const body = titleBlock("最近的 Reg CF 募資", "申報不等於正在募資，請以平台頁面為準");
+      rows.forEach((r) => body.push(rule(), txt(r.issuer || String(r.cik), { weight: "bold", color: FG, margin: "md" }),
+        cells([txt(`目標 ${usd(r.target_amount)}`, { size: "xs", flex: 1, color: FG }), txt(`上限 ${usd(r.max_amount)}`, { size: "xs", flex: 1, align: "end", color: FG })]),
+        txt(`申報 ${r.filed_at}${r.deadline ? "　截止 " + r.deadline + daysLeft(r.deadline) : ""}`, { size: "xxs", color: MUTE })));
+      return [flex("最近的 Reg CF 募資", bubble(body))];
     }
     case "report": {
       const S = mk(cmd.tw), pre = cmd.tw ? "台股" : "";

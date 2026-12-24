@@ -167,7 +167,7 @@
     const f = last('crypto_fng'); if (f) parts.push(`加密貨幣 ${fngCn(f.label) || nf(f.value, 0)} ${nf(f.value, 0)}`);
     const g = last('gold_twd_qian'); if (g) parts.push(`台幣金價 NT$${nf(g.value, 0)}／錢`);
     const x = last('usdtwd'); if (x) parts.push(`美元兌台幣 ${nf(x.value, 3)}`);
-    return parts.length ? `<p class="mc-today"><b>今日讀數</b>　${parts.map(esc).join('　｜　')}</p>` : '';
+    return parts.length ? `<p class="mc-today"><b>今日讀數</b>${parts.map((x) => `<span>${esc(x)}</span>`).join('')}</p>` : '';
   }
 
   function draw() {

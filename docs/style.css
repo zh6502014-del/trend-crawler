@@ -150,7 +150,7 @@ a { color: var(--valid); text-underline-offset: 3px; }
   top: 10px;
   z-index: 20;
   margin: 10px auto 0;
-  width: min(1280px, calc(100% - 24px));
+  width: min(1480px, calc(100% - 24px));
   padding: 12px 18px;
   border-radius: 18px;
   display: flex;
@@ -174,8 +174,8 @@ a { color: var(--valid); text-underline-offset: 3px; }
 .pill.warn .dot { background: var(--access); }
 .pill.bad .dot { background: var(--bad); }
 
-main { width: min(1280px, calc(100% - 24px)); margin: 18px auto 0; }
-footer { width: min(1280px, calc(100% - 24px)); margin: 18px auto 32px; padding: 0 6px; font-size: 13px; }
+main { width: min(1480px, calc(100% - 24px)); margin: 18px auto 0; }
+footer { width: min(1480px, calc(100% - 24px)); margin: 18px auto 32px; padding: 0 6px; font-size: 13px; }
 footer p { margin: 0; max-width: 78ch; }
 
 /* ── buttons & fields ── */
@@ -506,4 +506,108 @@ select.field option { color: #131a2f; background: #fff; }
   .mc-spark { flex-basis: 100%; width: 100%; height: 24px; }
   .mc-charts { grid-template-columns: 1fr; }
   .mc-chart.tall { height: 280px; }
+}
+
+/* ── 2026-12-24 介面整理：大網與小網 ── */
+/* Cells are flex boxes, so Tabulator's text-align has no effect on them: align numbers under their headers here. */
+.tabulator .tabulator-row .tabulator-cell[style*="text-align: right"] { justify-content: flex-end; }
+.tabulator .tabulator-row .tabulator-cell[style*="text-align: center"] { justify-content: center; }
+.tabulator .tabulator-header .tabulator-col .tabulator-col-content { padding: 12px; }
+.tabulator .tabulator-header .tabulator-col .tabulator-col-title { padding-right: 0; }
+.tabulator .tabulator-header .tabulator-col.tabulator-sortable .tabulator-col-title { padding-right: 15px; }
+.tabulator .tabulator-header .tabulator-col .tabulator-col-content .tabulator-col-sorter { right: 0; }
+.cell-name { gap: 2px; }
+.cell-name i { font-style: normal; }
+.m-sub { display: none; }
+#reload { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Presets, "save this view" and the count share one line when there is room. */
+.controls { gap: 10px 12px; margin-bottom: 6px; }
+.views { width: auto; flex: 1 1 0; min-width: min(100%, 640px); }
+.save-view { flex-basis: auto; padding: 0 0 0 12px; border-left: 1px solid var(--hair); }
+.views .save-view input { width: 150px; }
+.source-details { margin-bottom: 8px; }
+.source-details[open] { margin-bottom: 14px; }
+.source-details summary:hover { color: var(--ink); }
+
+.radar-wrap { max-width: none; }
+.radar-box { position: relative; height: 220px; }
+.radar-wrap .chart-note { text-align: center; padding: 6px 0; }
+.chart-wrap { position: relative; height: 240px; }
+.heat th { white-space: nowrap; }
+
+.macro-head { margin: -20px -20px 4px; padding: 14px 20px 10px; border-radius: var(--r-panel) var(--r-panel) 0 0; }
+.mc-today { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+
+@media (max-width: 720px) {
+  main { margin-top: 12px; }
+  .controls { gap: 8px; margin-bottom: 0; }
+
+  /* one compact header: title and data date on the left, actions on the right */
+  .top { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 6px; padding: 7px 8px 7px 14px; }
+  .top h1 { grid-column: 1; grid-row: 1; font-size: 16px; align-self: end; }
+  #status { grid-column: 1; grid-row: 2; justify-self: start; align-self: start; padding: 0; gap: 6px; background: none; font-size: 12px; color: var(--muted); max-width: 100%; }
+  #status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #status[hidden] + #signout { grid-row: 1; }
+  .top:has(#status[hidden]) h1 { grid-row: 1 / 3; align-self: center; }
+  #reload { grid-column: 2; grid-row: 1 / 3; align-self: center; justify-content: center; min-width: 44px; padding: 8px; }
+  #reload .lbl { display: none; }
+  #signout { grid-column: 3; grid-row: 1 / 3; align-self: center; }
+
+  /* navigation: both rows span the screen; all tabs fit at 390px and scroll below that */
+  #market { display: flex; width: 100%; }
+  #market button { flex: 1; min-height: 40px; padding: 6px 8px; }
+  #tabs-us, #tabs-tw { display: flex; width: 100%; gap: 0; scrollbar-width: none; }
+  #tabs-us::-webkit-scrollbar, #tabs-tw::-webkit-scrollbar { display: none; }
+  #tabs-us button, #tabs-tw button { flex: 1 0 auto; padding: 8px 5px; }
+
+  /* search and the filter button share a row; the opened filters follow below them */
+  .filters { display: contents; }
+  .filters > *, #views, .count { order: 3; }
+  .filters input[type="search"] { order: 1; flex: 1 1 0; width: auto; }
+  #filter-toggle { order: 2; flex: none; }
+  .filters .field { flex: 1 1 auto; }
+  .filters .field.range, .filters select.field { flex-basis: 100%; }
+  .filters .field.range input { flex: 1; }
+  .filters .field.check { min-height: 44px; padding: 9px 12px; }
+  #views { min-width: 0; flex: 1 1 100%; }
+  .save-view { flex-basis: 100%; padding: 6px 0 0; border-left: 0; }
+  .count { flex: 1 1 100%; padding: 2px 4px 0; }
+  /* iOS zooms the page when a focused field is smaller than 16px */
+  input, select, textarea, .field, .views input, #w-note { font-size: 16px !important; }
+  .field.check, .field.range { font-size: 14px !important; }
+  .source-details, .source-details[open] { margin-bottom: 4px; }
+  .source-details summary { padding: 11px 4px; }
+
+  /* list rows */
+  .board { padding: 2px 4px 4px; }
+  .tabulator .tabulator-header .tabulator-col .tabulator-col-content { padding: 10px 6px; }
+  .tabulator .tabulator-row .tabulator-cell { padding: 9px 6px; }
+  .m-sub { display: block; }
+  .cell-name .m-sub { font-size: 12px; }
+  .cell-score { flex-direction: column; align-items: flex-start; gap: 0; line-height: 1.25; }
+
+  /* heat map: ticker only, so every pillar fits without sideways scrolling */
+  .report { padding: 16px 12px; }
+  .heat { border-spacing: 1px; }
+  .heat th, .heat td { padding: 9px 3px; font-size: 12px; }
+  .heat th.l .muted { display: none; }
+  .rc-table { min-width: 580px; }
+  .chart-wrap { height: 200px; }
+
+  .drawer { top: 8px; right: 8px; bottom: 8px; width: calc(100% - 16px); padding: 18px 16px 24px; }
+  .drawer .close { min-width: 44px; min-height: 44px; top: 10px; right: 10px; }
+  .d-links a { padding: 8px 0; }
+  .d-score { margin-top: 12px; }
+  .radar-box { height: 190px; }
+  .facts { grid-template-columns: 1fr 1fr; gap: 0 14px; }
+
+  .wide { display: none; }
+  .macro-panel { margin-top: 10px; }
+  .macro-head { top: 66px; margin: -14px -14px 4px; padding: 12px 14px 8px; }
+  .macro-bar { width: 100%; }
+  .macro-bar .seg { width: 100%; }
+  .macro-bar .seg button { flex: 1; padding: 6px 4px; min-height: 40px; }
+  .macro-bar > .muted { display: none; }
+  .mc-cards > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }

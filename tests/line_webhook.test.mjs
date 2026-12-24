@@ -570,7 +570,7 @@ test("市場溫度: run() reads each series and offers the alert buttons", async
   const seen = [];
   const db = mkDb({ "macro_series?series_id=eq.vix": (p) => { seen.push(p); return [{ as_of: "2026-12-11", value: 31.2 }]; } });
   const out = await run({ cmd: "temp" }, db, {});
-  assert.match(out[0].text, /VIX 31\.2/);
+  assert.match(allText(out[0]), /VIX\n12-11.*\n31\.2/);
   assert.equal(seen.length, 1);
   const acts = out[0].quickReply.items.map((i) => i.action.text);
   assert.ok(acts.includes("提醒 VIX") && acts.includes("提醒 台灣VIX") && acts.includes("提醒 FNG"));
@@ -581,4 +581,41 @@ test("市場溫度: run() reads each series and offers the alert buttons", async
 test("更多功能 card has the 市場溫度 button and helpText lists it", () => {
   assert.ok(JSON.stringify(moreCard("https://x", false, false)).includes('"text":"市場溫度"'));
   assert.match(helpText(), /市場溫度/);
+});
+
+import { resolveInput } from "../supabase/functions/line-webhook/assistant.ts";
+import { ALIASES, helpCard, twStockCard, topCard, todaySections, temperatureCard } from "../supabase/functions/line-webhook/index.ts";
+const uiTaps = (m) => { const out = []; const walk = (n) => { if (Array.isArray(n)) n.forEach(walk); else if (n && typeof n === "object") { if (n.type === "message" && typeof n.text === "string") out.push(n.text); Object.values(n).forEach(walk); } }; walk(m); return out; };
+const uiRow = { ticker: "2330", name: "台積電", board: "tw_main", rank: 3, score: 71.2, score_7d: 66, growth: 80, validated: 75, accessibility: 60, attention: 40, exchange: "TWSE", as_of: "2026-12-23", rev_yoy: 0.32 };
+
+test("Taiwan card lists good signals apart from risks and never shows raw flag names", () => {
+  const t = allText(twStockCard({ ...uiRow, flags: ["inst_buy", "rev_high", "trust_buy", "high_pledge", "revenue_history_short"] }));
+  assert.match(t, /訊號\n法人買超\n營收創高\n投信連買\n風險與資料\n董監設質高\n營收歷史待補/);
+  assert.doesNotMatch(t, /[a-z]+_[a-z]+/);
+  assert.doesNotMatch(allText(twStockCard({ ...uiRow, flags: ["rev_high"] })), /風險與資料/);
+});
+
+test("every button in 說明 and 工具箱 is a command the bot understands", async () => {
+  for (const m of [helpCard(), moreCard("https://x", false, false), moreCard("https://x", false, true)])
+    for (const text of uiTaps(m)) {
+      const cmd = await resolveInput(text, parseCommand, mkDb({}), { ticker: "NRXS" }, ALIASES);
+      assert.ok(cmd.cmd && !["unknown", "stock"].includes(cmd.cmd), `${text} → ${cmd.cmd}`);
+    }
+});
+
+test("cards stay inside LINE's limits and carry no empty text", () => {
+  const list = topCard(Array.from({ length: 30 }, (_, i) => ({ ...uiRow, rank: i + 1 })), "台股自選 30 檔");
+  const cards = [helpCard(), list, moreCard("https://x", false, true), twStockCard({ ...uiRow, flags: ["inst_buy", "rev_high", "trust_buy", "multi_signal", "high_pledge"] })];
+  for (const c of cards) {
+    const bubbles = c.contents.type === "carousel" ? c.contents.contents : [c.contents];
+    for (const b of bubbles) assert.ok(Buffer.byteLength(JSON.stringify(b)) < 30000, c.altText);
+    assert.ok(Buffer.byteLength(JSON.stringify(c.contents)) < 50000);
+    const walk = (n) => { if (Array.isArray(n)) n.forEach(walk); else if (n && typeof n === "object") { if (n.type === "text") assert.ok(n.text.trim(), c.altText); Object.values(n).forEach(walk); } };
+    walk(c);
+  }
+});
+
+test("a Taiwan watchlist stock that enters the main board is reported as entering", () => {
+  const out = todaySections([], [], { cur: [{ ticker: "2330", board: "tw_main", score: 70 }], prev: [{ ticker: "2330", board: "tw_watch", score: 69 }] }, {}, []);
+  assert.match(out[0].text, /2330 進入主榜/);
 });

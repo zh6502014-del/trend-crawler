@@ -1,5 +1,5 @@
 {
-  "version": "2026-10-19-large",
+  "version": "2026-12-24-navy",
   "width": 2500,
   "height": 1686,
   "tabHeight": 320,
@@ -24,7 +24,7 @@
         {"title": "自選清單", "subtitle": "追蹤關注個股", "text": "自選", "icon": "star"},
         {"title": "個股解讀", "subtitle": "評分與風險重點", "text": "個股解讀", "icon": "spark"},
         {"title": "我的筆記", "subtitle": "接續研究紀錄", "text": "我的筆記", "icon": "note"},
-        {"title": "工具箱", "subtitle": "提醒、網頁入口", "text": "更多功能", "icon": "grid"}
+        {"title": "工具箱", "subtitle": "提醒、設定、網頁", "text": "更多功能", "icon": "grid"}
       ]
     },
     "tw": {
@@ -35,7 +35,7 @@
         {"title": "自選清單", "subtitle": "追蹤關注個股", "text": "自選", "icon": "star"},
         {"title": "個股解讀", "subtitle": "評分與風險重點", "text": "個股解讀", "icon": "spark"},
         {"title": "我的筆記", "subtitle": "接續研究紀錄", "text": "我的筆記", "icon": "note"},
-        {"title": "工具箱", "subtitle": "提醒、網頁入口", "text": "更多功能", "icon": "grid"}
+        {"title": "工具箱", "subtitle": "提醒、設定、網頁", "text": "更多功能", "icon": "grid"}
       ]
     }
   }

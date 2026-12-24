@@ -41,6 +41,9 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
   };
 
+  const MOBILE = matchMedia('(max-width: 720px)');
+  const EXCH = { TWSE: '上市', TPEx: '上櫃', TPEX: '上櫃' };
+
   const FLAGS = {
     revenue_history_short: { label: '營收歷史待補', tone: 'warn', help: '尚未取得可比較的連續六個月營收；缺漏不代表零成長。' },
     stale_revenue: { label: '營收月份過期', tone: 'warn', help: '最近營收月份較舊，請核對資料來源。' },
@@ -139,7 +142,6 @@
     $('#login-form').addEventListener('submit', onLogin);
     $('#reload').addEventListener('click', () => start(true));
     restoreFilters();
-    $('#source-details').open = !matchMedia('(max-width: 720px)').matches;
 
     if (lineLogin) {
       showNotice('<h2>正在從 LINE 登入…</h2><p>不需要輸入 Email，請稍候。</p>');
@@ -281,6 +283,7 @@
       $('#reload').disabled = false;
     }
 
+    state.sourceFresh = true;
     renderStatus();
     renderQuality();
     fillSectors();
@@ -315,7 +318,7 @@
       const age = daysSince(asOf);
       const published = rows[0]?.published_at;
       const rel = published ? new Intl.RelativeTimeFormat('zh-TW', { numeric: 'auto' }).format(-Math.round((Date.now() - new Date(published)) / 3600000), 'hour') : '';
-      $('#status-text').textContent = `${tw ? '台股' : '美股'}資料日期 ${asOf}${rel ? '，' + rel + '更新' : ''}`;
+      $('#status-text').innerHTML = `${tw ? '台股' : '美股'}<span class="wide">資料日期</span> ${esc(asOf)}${rel ? ' · ' + esc(rel) + '更新' : ''}`;
       const stale = age > (CFG.STALE_AFTER_DAYS ?? 4);
       pill.className = 'pill' + (stale ? (age > 2 * (CFG.STALE_AFTER_DAYS ?? 4) ? ' bad' : ' warn') : '');
       pill.hidden = false;
@@ -355,6 +358,9 @@
       ['Hacker News', `${hnUnknown} 檔無資料${health.attention?.failed ? ` · ${health.attention.failed} 檔查詢失敗` : ''}`],
       ['SEC 募資', `${statusText(formRun?.stats?.formc?.status)}${formRun?.finished_at ? ' · ' + new Date(formRun.finished_at).toLocaleString('zh-TW') : ''}`],
     ];
+    const problem = Object.keys(state.loadErrors).length > 0 || ['partial', 'failed'].includes(runStatus);
+    $('#source-brief').textContent = rows.length ? ` · 評分 ${nf(rows.length)} 檔${problem ? ' · 有來源需要注意' : ''}` : '';
+    if (state.sourceFresh) { $('#source-details').open = problem && !MOBILE.matches; state.sourceFresh = false; }
     $('#source-status').innerHTML = sources.map(([name, value]) => `<div><b>${esc(name)}</b><span>${esc(value)}</span></div>`).join('');
   }
 
@@ -410,7 +416,7 @@
     box.innerHTML =
       presets.map((p) => btn(p.id, p.label)).join('') +
       state.saved.map((v, i) => btn('s' + i, v.label, `<button type="button" class="vdel" data-del="${i}" aria-label="刪除視圖 ${esc(v.label)}">✕</button>`)).join('') +
-      '<div class="save-view"><label for="view-name">條件組名稱</label><input id="view-name" type="text" maxlength="20" placeholder="例如：穩定成長股" aria-describedby="view-help"><button type="button" class="vbtn" id="view-save">儲存目前條件</button><span id="view-help" class="vnote">替目前篩選命名，儲存在此瀏覽器，下次一鍵套用。</span></div><span id="view-msg" class="vnote" role="status"></span>' +
+      '<div class="save-view"><label for="view-name">條件組名稱</label><input id="view-name" type="text" maxlength="20" placeholder="例如：穩定成長股" aria-describedby="view-help"><button type="button" class="vbtn" id="view-save">儲存目前條件</button><span id="view-help" class="vnote">替目前篩選命名，只存在此瀏覽器。</span></div><span id="view-msg" class="vnote" role="status"></span>' +
       (extras.length ? `<span class="vnote">額外條件：${esc(extras.join('、'))}</span>` : '');
   }
 
@@ -499,6 +505,15 @@
       const h = tableHeight();
       if (state.stockReady) state.stockTable.setHeight(h);
       if (state.raiseReady) state.raiseTable.setHeight(h);
+      if (state.twReady) state.twTable.setHeight(h);
+    });
+    // Column widths differ between phone and desktop, so rebuild when the layout crosses the breakpoint.
+    MOBILE.addEventListener('change', () => {
+      state.stockTable?.destroy(); state.twTable?.destroy();
+      state.stockTable = state.twTable = null;
+      state.stockReady = state.twReady = false;
+      buildStockTable();
+      if (['tw', 'twwatch'].includes(state.tab)) buildTwTable();
     });
   }
 
@@ -525,6 +540,8 @@
     saveFilters();
     renderStatus();
     $$('#tabs-us button, #tabs-tw button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+    const picked = $('#tabs-us:not([hidden]) [aria-selected="true"], #tabs-tw:not([hidden]) [aria-selected="true"]');
+    if (picked) picked.parentElement.scrollLeft = picked.offsetLeft - (picked.parentElement.clientWidth - picked.offsetWidth) / 2;
     if (['tw', 'twwatch', 'twheat', 'twreport', 'twresearch'].includes(tab)) state.twTab = tab;
     const research = tab === 'research' || tab === 'twresearch';
     $('#research').hidden = !research;
@@ -654,19 +671,19 @@
     const tr = recent.map((x) => `<tr><td>${esc(x.as_of)}</td><td>${x.horizon} 日</td><td>${pct1(Number(x.avg_ret))}</td><td>${pct1(Number(x.spy_ret))}</td><td class="${Number(x.excess) >= 0 ? 'up' : 'down'}">${pct1(Number(x.excess))}</td><td>${Math.round(Number(x.hit_rate) * 100)}%</td><td>${esc(x.best)} ${pct1(Number(x.best_ret))}<br><span class="muted">${esc(x.worst)} ${pct1(Number(x.worst_ret))}</span></td></tr>`).join('');
     box.innerHTML = `<h3>歷史成績單</h3><p class="muted">每天主榜前 20 名在之後的表現。這是即時紀錄，不是回測：榜單當天就存下，之後不改。樣本少時請別當成結論。</p>
       <div class="rc-grid">${cards}</div>
-      <div class="chart-wrap"><canvas id="rc-chart" height="160"></canvas></div>
-      <table class="mini"><thead><tr><th>榜單日</th><th>期間</th><th>平均報酬</th><th>${bn}</th><th>超額</th><th>勝率</th><th>最佳 / 最差</th></tr></thead><tbody>${tr}</tbody></table>`;
+      <div class="chart-wrap"><canvas id="rc-chart"></canvas></div>
+      <div class="heat-scroll"><table class="mini rc-table"><thead><tr><th>榜單日</th><th>期間</th><th>平均報酬</th><th>${bn}</th><th>超額</th><th>勝率</th><th>最佳 / 最差</th></tr></thead><tbody>${tr}</tbody></table></div>`;
     const r20 = rows.filter((x) => x.horizon === 20).slice().reverse();
     const use = r20.length >= 3 ? r20 : rows.filter((x) => x.horizon === 5).slice().reverse();
     if (state.repChart) state.repChart.destroy();
     state.repChart = new Chart($('#rc-chart'), {
       type: 'bar',
       data: { labels: use.map((x) => x.as_of.slice(5)), datasets: [{ label: `超額報酬（${use === r20 ? 20 : 5} 日）`, data: use.map((x) => Number(x.excess) * 100), backgroundColor: use.map((x) => (Number(x.excess) >= 0 ? 'rgba(52,168,120,.75)' : 'rgba(214,84,84,.75)')) }] },
-      options: { plugins: { legend: { display: false } }, scales: { y: { ticks: { callback: (v) => v + '%' } } } },
+      options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { display: false } }, scales: { x: { grid: { display: false }, ticks: { color: css('--muted'), maxTicksLimit: 8, maxRotation: 0 } }, y: { grid: { color: css('--hair') }, ticks: { color: css('--muted'), callback: (v) => v + '%' } } } },
     });
   }
 
-  const tableHeight = () => Math.max(480, window.innerHeight - 290);
+  const tableHeight = () => Math.max(480, window.innerHeight - (MOBILE.matches ? 150 : 330));
 
   function applyFilters() {
     saveFilters();
@@ -733,8 +750,13 @@
     return `<div class="chips">${shown}${rest}</div>`;
   }
 
+  // Phone rows have no room for metric columns, so the two that explain the score sit under the name.
+  const nameCell = (d, sub) => `<div class="cell-name"><b>${esc(d.ticker)}</b><span>${esc(sub)}</span><span class="m-sub">營收 <i class="${tone(d.rev_yoy)}">${spct(d.rev_yoy)}</i>　強度 <i class="${tone(d.rs_6m)}">${spct(d.rs_6m)}</i></span></div>`;
+  const starCell = (t) => (state.watch.has(t) ? '<span class="star on" title="已加入自選">★</span>' : '<span class="star" title="未加入自選">☆</span>');
+
   function buildStockTable() {
     if (state.stockTable) return;
+    const m = MOBILE.matches;
     const t = new Tabulator('#tbl-stock', {
       data: state.rows,
       index: 'ticker',
@@ -750,10 +772,10 @@
         el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openStock(row.getData()); } };
       },
       columns: [
-        { title: '#', field: 'rank', width: 72, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 0 },
-        { title: '股票', field: 'ticker', minWidth: 170, widthGrow: 3, sorter: 'string', responsive: 0,
-          formatter: (c) => { const d = c.getData(); return `<div class="cell-name"><b>${esc(d.ticker)}</b><span>${esc(d.name || '')}</span></div>`; } },
-        { title: '分數', field: 'score', width: 124, sorter: 'number', responsive: 0,
+        { title: '#', field: 'rank', width: m ? 44 : 60, hozAlign: 'right', headerHozAlign: 'right', headerSort: !m, sorter: 'number', responsive: 0 },
+        { title: '股票', field: 'ticker', minWidth: m ? 130 : 170, widthGrow: 3, headerSort: !m, sorter: 'string', responsive: 0,
+          formatter: (c) => { const d = c.getData(); return nameCell(d, d.name || ''); } },
+        { title: '分數', field: 'score', width: m ? 88 : 116, sorter: 'number', responsive: 0,
           formatter: (c) => {
             const d = c.getData();
             const diff = isNum(d.score_7d) ? d.score - d.score_7d : null;
@@ -761,22 +783,21 @@
               ? `<span class="delta ${diff > 0 ? 'up' : 'down'}" title="與約 7 天前相比">${diff > 0 ? '+' : '−'}${Math.abs(diff).toFixed(1)}</span>` : '';
             return `<div class="cell-score"><b>${nf(d.score, 1)}</b>${delta}</div>`;
           } },
-        { title: '結構', field: 'growth', width: 80, headerSort: false, responsive: 1, formatter: (c) => glyph(c.getData()) },
-        { title: '營收年增', field: 'rev_yoy', width: 124, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 2,
+        { title: '結構', field: 'growth', width: m ? 56 : 68, headerSort: false, responsive: 1, formatter: (c) => glyph(c.getData()) },
+        { title: '營收年增', field: 'rev_yoy', width: 108, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 2,
           formatter: (c) => `<span class="${tone(c.getValue())}">${spct(c.getValue())}</span>` },
-        { title: '6 個月強度', field: 'rs_6m', width: 136, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 3,
+        { title: '6 個月強度', field: 'rs_6m', width: 122, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 3,
           headerTooltip: '6 個月報酬減去 SPY 的 6 個月報酬',
           formatter: (c) => `<span class="${tone(c.getValue())}">${spct(c.getValue())}</span>` },
-        { title: '市值', field: 'mkt_cap', width: 104, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 4, formatter: (c) => usd(c.getValue()) },
-        { title: '日成交額', field: 'dollar_vol', width: 116, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 5,
+        { title: '市值', field: 'mkt_cap', width: 96, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 5, formatter: (c) => usd(c.getValue()) },
+        { title: '日成交額', field: 'dollar_vol', width: 110, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 5,
           headerTooltip: '20 日平均成交金額', formatter: (c) => usd(c.getValue()) },
-        { title: '自選', field: 'ticker', width: 64, headerSort: false, hozAlign: 'center',
-          formatter: (c) => (state.watch.has(c.getValue()) ? '<span class="star on" title="已加入自選">★</span>' : '<span class="star">☆</span>') },
-        { title: '產業', field: 'sector', width: 140, responsive: 5, formatter: (c) => esc(c.getValue() || '—') },
-        { title: '大戶', field: 'smart_score', width: 150, sorter: 'number', responsive: 4,
+        { title: '自選', field: 'ticker', width: 60, headerSort: false, hozAlign: 'center', headerHozAlign: 'center', responsive: 4, formatter: (c) => starCell(c.getValue()) },
+        { title: '產業', field: 'sector', width: 116, responsive: 6, formatter: (c) => esc(c.getValue() || '—') },
+        { title: '大戶', field: 'smart_score', width: 138, sorter: 'number', responsive: 4,
           headerTooltip: '內部人買進（Form 4）與新增 5% 持有人（13D/13G），資料來自 SEC，分數 0 到 100',
           formatter: (c) => smartChips(c.getData()) },
-        { title: '風險標記', field: 'flags', minWidth: 170, widthGrow: 2, headerSort: false, responsive: 6, formatter: (c) => chips(c.getValue()) },
+        { title: '風險標記', field: 'flags', minWidth: 170, widthGrow: 2, headerSort: false, responsive: 3, formatter: (c) => chips(c.getValue()) },
       ],
     });
     t.on('tableBuilt', () => { state.stockReady = true; applyFilters(); openFromLink(); });
@@ -785,7 +806,11 @@
   }
 
   // ── Taiwan table ────────────────────────────────────────────────────────
-  const twd = (v) => (isNum(v) ? (v < 0 ? '−NT$' : 'NT$') + compact(Math.abs(v)) : '—');
+  const twd = (v) => {
+    if (!isNum(v)) return '—';
+    const a = Math.abs(v);
+    return (v < 0 ? '−NT$' : 'NT$') + (a >= 1e12 ? nf(a / 1e12, 2) + ' 兆' : a >= 1e8 ? nf(a / 1e8, a >= 1e10 ? 0 : 1) + ' 億' : a >= 1e4 ? nf(a / 1e4) + ' 萬' : nf(a));
+  };
   function buildTwTable() {
     const board = state.tab === 'twwatch' ? 'tw_watch' : 'tw_main';
     const rows = (state.tw || []).filter((r) => r.board === board);
@@ -795,6 +820,7 @@
       state.twTable.redraw(true); applyTwFilters(); return;
     }
     state.twBoard = board;
+    const m = MOBILE.matches;
     state.twTable = new Tabulator('#tbl-tw', {
       data: rows,
       index: 'ticker',
@@ -810,10 +836,10 @@
       },
       initialSort: [{ column: 'score', dir: 'desc' }],
       columns: [
-        { title: '#', field: 'rank', width: 72, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 0 },
-        { title: '股票', field: 'ticker', minWidth: 170, widthGrow: 3, responsive: 0,
-          formatter: (c) => { const d = c.getData(); return `<div class="cell-name"><a href="https://tw.stock.yahoo.com/quote/${encodeURIComponent(d.ticker)}" target="_blank" rel="noopener noreferrer"><b>${esc(d.ticker)}</b></a><span>${esc(d.name || '')}${d.exchange ? '，' + esc(d.exchange) : ''}</span></div>`; } },
-        { title: '分數', field: 'score', width: 124, sorter: 'number', responsive: 0,
+        { title: '#', field: 'rank', width: m ? 44 : 60, hozAlign: 'right', headerHozAlign: 'right', headerSort: !m, sorter: 'number', responsive: 0 },
+        { title: '股票', field: 'ticker', minWidth: m ? 130 : 150, widthGrow: 3, headerSort: !m, responsive: 0,
+          formatter: (c) => { const d = c.getData(); return nameCell(d, [d.name, EXCH[d.exchange] || d.exchange].filter(Boolean).join(' · ')); } },
+        { title: '分數', field: 'score', width: m ? 88 : 116, sorter: 'number', responsive: 0,
           formatter: (c) => {
             const d = c.getData();
             const diff = isNum(d.score_7d) ? d.score - d.score_7d : null;
@@ -821,25 +847,26 @@
               ? `<span class="delta ${diff > 0 ? 'up' : 'down'}">${diff > 0 ? '+' : '−'}${Math.abs(diff).toFixed(1)}</span>` : '';
             return `<div class="cell-score"><b>${nf(d.score, 1)}</b>${delta}</div>`;
           } },
-        { title: '結構', field: 'growth', width: 80, headerSort: false, responsive: 1, formatter: (c) => glyph(c.getData()) },
-        { title: '營收年增', field: 'rev_yoy', width: 124, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 2,
+        { title: '結構', field: 'growth', width: m ? 56 : 68, headerSort: false, responsive: 1, formatter: (c) => glyph(c.getData()) },
+        { title: '營收年增', field: 'rev_yoy', width: 108, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 2,
           formatter: (c) => `<span class="${tone(c.getValue())}">${spct(c.getValue())}</span>` },
-        { title: '累計年增', field: 'rev_cum_yoy', width: 124, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 3,
+        { title: '累計年增', field: 'rev_cum_yoy', width: 108, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 5,
           formatter: (c) => `<span class="${tone(c.getValue())}">${spct(c.getValue())}</span>` },
-        { title: '6 個月強度', field: 'rs_6m', width: 136, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 3,
+        { title: '6 個月強度', field: 'rs_6m', width: 122, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 3,
           headerTooltip: '6 個月報酬減去加權指數的 6 個月報酬',
           formatter: (c) => `<span class="${tone(c.getValue())}">${spct(c.getValue())}</span>` },
-        { title: '法人 20 日', field: 'inst_20d', width: 124, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 3,
+        { title: '法人 20 日', field: 'inst_20d', width: 110, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 3,
           headerTooltip: '近 20 日三大法人合計買賣超，占同期成交量的比例；正數是買超',
           formatter: (c) => `<span class="${tone(c.getValue())}">${spct(c.getValue(), 1)}</span>` },
-        { title: '相對估值', field: 'rel_val', width: 118, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 4,
+        { title: '相對估值', field: 'rel_val', width: 104, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 4,
           headerTooltip: '「成長加便宜」在全市場的百分位（0–100，越高越有利）：近 12 月營收的市值比越低、近 3 個月營收年增越高，分數越高。回測只有微弱訊號，是同業相對位置，不是目標價，也不計入分數。',
           formatter: (c) => isNum(c.getValue()) ? `<span class="${c.getValue() >= 70 ? 'up' : c.getValue() <= 30 ? 'down' : ''}">${Math.round(c.getValue())}</span>` : '—' },
-        { title: '市值', field: 'mkt_cap', width: 120, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 4, formatter: (c) => twd(c.getValue()) },
+        { title: '市值', field: 'mkt_cap', width: 124, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 4, formatter: (c) => twd(c.getValue()) },
         { title: '日成交值', field: 'dollar_vol', width: 124, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 5,
           headerTooltip: '20 日平均成交值', formatter: (c) => twd(c.getValue()) },
-        { title: '產業', field: 'sector', width: 140, responsive: 5, formatter: (c) => esc(c.getValue() || '—') },
-        { title: '風險標記', field: 'flags', minWidth: 170, widthGrow: 2, headerSort: false, responsive: 6, formatter: (c) => chips(c.getValue()) },
+        { title: '自選', field: 'ticker', width: 60, headerSort: false, hozAlign: 'center', headerHozAlign: 'center', responsive: 4, formatter: (c) => starCell(c.getValue()) },
+        { title: '產業', field: 'sector', width: 116, responsive: 6, formatter: (c) => esc(c.getValue() || '—') },
+        { title: '訊號與風險', field: 'flags', minWidth: 180, widthGrow: 2, headerSort: false, responsive: 3, formatter: (c) => chips(c.getValue()) },
       ],
     });
     state.twTable.on('rowClick', (_e, row) => openTwStock(row.getData()));
@@ -857,19 +884,20 @@
     $('#drawer-body').innerHTML = `
       <div class="d-head">
         <h2 id="drawer-title">${esc(d.ticker)}</h2>
-        <p class="muted">${esc(d.name || '')}${d.exchange ? '，' + esc(d.exchange) : ''}</p>
+        <p class="muted">${esc([d.name, EXCH[d.exchange] || d.exchange, d.sector].filter(Boolean).join(' · '))}</p>
         <div class="d-links"><a href="${esc(yahoo)}" target="_blank" rel="noopener noreferrer">Yahoo 股市</a><a href="${esc(mops)}" target="_blank" rel="noopener noreferrer">公開資訊觀測站</a></div>
       </div>
       <div class="d-score">
         <span class="big">${nf(d.score, 1)}</span>
         <span class="meta">${boardName}第 ${nf(d.rank)} 名${diff !== null ? `，比約 7 天前${diff >= 0 ? '高' : '低'} ${Math.abs(diff).toFixed(1)}` : ''}</span>
       </div>
-      <div class="d-section radar-wrap"><canvas id="radar" height="220" aria-label="四個面向雷達圖"></canvas><p class="chart-note">藍色是這檔，灰色是台股主榜的中位數。冷門度是擁擠的反面。</p></div>
+      <div class="d-section radar-wrap"><div class="radar-box"><canvas id="radar" role="img" aria-label="四個面向雷達圖"></canvas></div><p class="chart-note">藍色是這檔，灰色是台股主榜的中位數。冷門度是擁擠的反面。</p></div>
       ${pillar(0, '成長', d.growth, `最新單月營收年增 ${spct(d.rev_yoy)}，6 個月相對強度 ${spct(d.rs_6m)}（相對加權指數）。`, beats(d.growth))}
       ${pillar(1, '驗證', d.validated, d.scoring_version === 'tw-revenue-v3' ? `實際連續 ${nf(d.revenue_streak_months)} 個月營收年增為正；已取得 ${nf(d.revenue_months)} 個月連續歷史。近三個月合計年增 ${spct(d.rev_3m_yoy, 1)}，比前三個月${isNum(d.rev_accel) ? '變化 ' + (d.rev_accel * 100).toFixed(1) + ' 個百分點' : '尚無法比較'}。` : '舊版僅使用單月與累計年增作代理，尚不能判斷連續成長；請等待新版爬蟲更新。')}
-      <div class="d-section" id="research-card"></div>
       ${pillar(2, '進場', d.accessibility, `市值 ${twd(d.mkt_cap)}，20 日平均成交值 ${twd(d.dollar_vol)}，股價 NT$${nf(d.price, 2)}。`)}
       ${pillar(3, '擁擠', d.attention, `只看 20 日平均成交值 ${twd(d.dollar_vol)}。這一項越高，總分被扣得越多。`, isNum(d.attention) ? `比約 ${Math.round(clamp(d.attention))}% 的股票更擁擠。` : '')}
+      <div class="d-section" id="research-card"></div>
+      <div class="d-section"><h3>我的筆記</h3><div id="watch-box"></div></div>
       <div class="d-section"><h3>法人與內部人</h3>
         <dl class="facts">
           <div><dt>三大法人 5 日</dt><dd class="${tone(d.inst_5d)}">${spct(d.inst_5d, 1)}</dd></div>
@@ -882,9 +910,7 @@
         </dl>
         <p class="chart-note">法人欄位是買賣超股數除以同期成交股數，正數代表買超，只是參考線索，不計入分數。</p>
       </div>
-      <div class="d-section"><h3>風險標記</h3>${f.length
-        ? `<ul class="flag-list">${f.map((x) => `<li><span class="chip ${FLAGS[x].tone}">${esc(FLAGS[x].label)}</span><span>${esc(FLAGS[x].help)}</span></li>`).join('')}</ul>`
-        : '<p class="chart-note">沒有觸發任何標記，不代表沒有風險。</p>'}</div>
+      ${flagSections(f)}
       <div class="d-section"><h3>分數走勢</h3><div id="chart-score" class="chart-box"><p class="chart-note">載入中…</p></div></div>
       <div class="d-section"><h3 id="price-heading">近半年股價</h3><div id="chart-price" class="chart-box"><p class="chart-note">載入中…</p></div></div>
       <div class="d-section"><h3>資料來源</h3>
@@ -903,6 +929,7 @@
     Research.mountCard($('#research-card'), d, d.board?.startsWith('tw') ? 'tw' : 'us', state.sb);
     showDrawer();
     drawRadar(d);
+    renderWatch(d);
     loadStockCharts(d.ticker, TW_CHARTS).catch((e) => {
       if (state.current !== d.ticker) return;
       for (const id of ['#chart-score', '#chart-price']) $(id).innerHTML = `<p class="chart-note">圖表載入失敗：${esc(e?.message || e)}</p>`;
@@ -953,7 +980,7 @@
             if (!dl) return '<span class="chip">未載明截止日</span>';
             if (dl < todayStr()) return '<span class="chip">已截止</span>';
             const left = daysUntil(dl);
-            return `<span class="chip ${left <= 7 ? 'warn' : 'ok'}">募資中，剩 ${left} 天</span>`;
+            return `<span class="chip ${left <= 7 ? 'warn' : 'ok'}" title="募資中">剩 ${nf(left)} 天</span>`;
           } },
         { title: '申報日', field: 'filed_at', width: 108, sorter: 'string', responsive: 3 },
         { title: '募資額', field: 'target_amount', width: 150, sorter: 'number', hozAlign: 'right', headerHozAlign: 'right', responsive: 2,
@@ -1018,6 +1045,13 @@
     return `<div class="pillar"><div class="pillar-top"><i class="sw g${i}"></i><b>${label}</b><span class="val">${nf(val, 0)}</span></div>
       <div class="meter g${i}"><i style="width:${clamp(val)}%"></i></div><p>${text}</p>${why ? `<p class="why">${why}</p>` : ''}</div>`;
   }
+  // Positive signals (營收創高、投信連買…) are not risks, so they get their own heading.
+  function flagSections(f) {
+    const list = (xs) => `<ul class="flag-list">${xs.map((x) => `<li><span class="chip ${FLAGS[x].tone}">${esc(FLAGS[x].label)}</span><span>${esc(FLAGS[x].help)}</span></li>`).join('')}</ul>`;
+    const good = f.filter((x) => FLAGS[x].tone === 'ok'), risk = f.filter((x) => FLAGS[x].tone !== 'ok');
+    return `${good.length ? `<div class="d-section"><h3>正向訊號</h3>${list(good)}</div>` : ''}
+      <div class="d-section"><h3>風險標記</h3>${risk.length ? list(risk) : '<p class="chart-note">沒有觸發任何標記，不代表沒有風險。</p>'}</div>`;
+  }
   const beats = (v) => (isNum(v) ? `在今天被評分的股票裡，約贏過 ${Math.round(clamp(v))}% 的同類。` : '');
 
   // Deep link from the LINE bot: index.html#t=NRXS (or ?t=NRXS, used by the one-time sign-in link, whose tokens
@@ -1060,7 +1094,7 @@
         <span class="big">${nf(d.score, 1)}</span>
         <span class="meta">${boardName}第 ${nf(d.rank)} 名${diff !== null ? `，比約 7 天前${diff >= 0 ? '高' : '低'} ${Math.abs(diff).toFixed(1)}` : ''}</span>
       </div>
-      <div class="d-section radar-wrap"><canvas id="radar" height="220" aria-label="四個面向雷達圖"></canvas><p class="chart-note">藍色是這檔，灰色是主榜的中位數。冷門度是擁擠的反面。</p></div>
+      <div class="d-section radar-wrap"><div class="radar-box"><canvas id="radar" role="img" aria-label="四個面向雷達圖"></canvas></div><p class="chart-note">藍色是這檔，灰色是主榜的中位數。冷門度是擁擠的反面。</p></div>
       ${pillar(0, '成長', d.growth, `營收年增 ${spct(d.rev_yoy)}，6 個月相對強度 ${spct(d.rs_6m)}（相對 SPY）。`, beats(d.growth))}
       ${pillar(1, '驗證', d.validated, `連續 ${nf(d.rev_streak)} 季營收季增，${marginLabel} ${pct(margin)}。${financial ? '金融業以淨利率衡量獲利能力。' : ''}`, isNum(margin) ? '' : `目前缺少${marginLabel}資料，請留意資料完整度。`)}
       ${pillar(2, '進場', d.accessibility, `市值 ${usd(d.mkt_cap)}，20 日平均成交額 ${usd(d.dollar_vol)}，股價 $${nf(d.price, 2)}。`)}
@@ -1068,9 +1102,7 @@
       <div class="d-section" id="research-card"></div>
       <div class="d-section"><h3>我的筆記</h3><div id="watch-box"></div></div>
       <div class="d-section"><h3>大戶動向</h3><div id="smart-box"><p class="chart-note">載入中…</p></div></div>
-      <div class="d-section"><h3>風險標記</h3>${f.length
-        ? `<ul class="flag-list">${f.map((x) => `<li><span class="chip ${FLAGS[x].tone}">${esc(FLAGS[x].label)}</span><span>${esc(FLAGS[x].help)}</span></li>`).join('')}</ul>`
-        : '<p class="chart-note">沒有觸發任何標記，不代表沒有風險。</p>'}</div>
+      ${flagSections(f)}
       <div class="d-section"><h3>分數走勢</h3><div id="chart-score" class="chart-box"><p class="chart-note">載入中…</p></div></div>
       <div class="d-section"><h3 id="price-heading">近半年股價</h3><div id="chart-price" class="chart-box"><p class="chart-note">載入中…</p></div></div>
       <div class="d-section"><h3>資料來源</h3>
@@ -1106,7 +1138,7 @@
       <textarea id="w-note" class="field glass" rows="3" maxlength="1000" placeholder="記下你為什麼關注它（只有你看得到）"${on ? '' : ' hidden'}>${esc(state.watch.get(d.ticker) || '')}</textarea>
       <p class="chart-note" id="w-msg"></p>`;
     const msg = (t) => { const m = $('#w-msg'); if (m) m.textContent = t; };
-    const refresh = () => { if (state.stockReady) state.stockTable.redraw(true); };
+    const refresh = () => { if (state.stockReady) state.stockTable.redraw(true); if (state.twReady) state.twTable.redraw(true); };
     const save = async (note) => {
       const { error } = await state.sb.from('user_watch').upsert({ ticker: d.ticker, note, updated_at: new Date().toISOString() }, { onConflict: 'user_id,ticker' });
       if (error) { msg(/user_watch|schema cache|does not exist/i.test(error.message) ? '自選功能的資料表還不存在，請先執行最新的 schema.sql。' : /row-level|null value|JWT/i.test(error.message) ? '請先登入才能使用自選與筆記。' : '儲存失敗：' + error.message); return false; }
@@ -1148,7 +1180,7 @@
           { label: '主榜中位數', data: [med('growth'), med('validated'), med('accessibility'), cool(med('attention'))], borderColor: '#9ca3af', backgroundColor: 'rgba(156,163,175,.12)', borderDash: [4, 4] },
         ],
       },
-      options: { scales: { r: { min: 0, max: 100, ticks: { display: false } } }, plugins: { legend: { position: 'bottom' } } },
+      options: { responsive: true, maintainAspectRatio: false, animation: false, scales: { r: { min: 0, max: 100, ticks: { display: false, stepSize: 25 }, grid: { color: css('--hair') }, angleLines: { color: css('--hair') }, pointLabels: { color: css('--muted'), font: { size: 12 } } } }, plugins: { legend: { position: 'bottom', labels: { color: css('--muted'), boxWidth: 12, boxHeight: 8 } } } },
     }));
   }
 

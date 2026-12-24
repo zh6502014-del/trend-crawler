@@ -300,6 +300,26 @@ task('I37','首次重建期間標示舊版榜單','過渡資料維持可讀，�
   assert.ok(await p.locator('[data-research-ticker=FINB]').isVisible());
 });
 
+task('L38','數字欄與表頭對齊、風險標記在桌機可見','1440px 下數字靠右，且看得到風險標記',[],{},async(p)=>{
+  const gaps=await p.evaluate(()=>['rev_yoy','mkt_cap'].map(f=>{const c=document.querySelector(`#tbl-stock .tabulator-row [tabulator-field=${f}]`);const r=document.createRange();r.selectNodeContents(c);return c.getBoundingClientRect().right-r.getBoundingClientRect().right;}));
+  assert.ok(gaps.every(g=>g>=0&&g<=14),`數字沒有靠右：${gaps}`);
+  assert.ok(await p.locator('#tbl-stock .tabulator-row [tabulator-field=flags]').first().isVisible());
+  assert.ok(await p.evaluate(()=>document.querySelector('#tbl-stock .tabulator-row').getBoundingClientRect().top<400),'第一檔股票太低');
+});
+task('L39','手機點台股代號開啟詳情','點代號不會跳到外部網站；可加入自選與寫筆記',[],{width:390,height:844},async(p)=>{
+  await p.locator('[data-market=tw]').click();
+  await p.locator('#tbl-tw .tabulator-row .cell-name b').first().click();await p.locator('#drawer.open').waitFor();
+  assert.equal(await title(p),'2330');assert.equal(p.url().startsWith('https://usability.test/'),true);
+  assert.match(await text(p,'#drawer-body'),/正向訊號[\s\S]*法人買超[\s\S]*風險標記/);
+  await p.locator('#w-toggle').click();await p.waitForFunction(()=>__data.user_watch.some(r=>r.ticker==='2330'));
+});
+task('L40','手機熱度圖與首屏','所有面向不需橫向捲動；首屏至少看得到五檔',[],{width:390,height:844},async(p)=>{
+  const seen=await p.evaluate(()=>[...document.querySelectorAll('#tbl-stock .tabulator-row')].filter(r=>r.getBoundingClientRect().bottom<=innerHeight).length);
+  assert.ok(seen>=5,`首屏只有 ${seen} 檔`);
+  await p.locator('[data-tab=heat]').click();
+  assert.ok(await p.locator('.heat-scroll').evaluate(el=>el.scrollWidth<=el.clientWidth));
+});
+
 let browser;
 const assets = new Map();
 before(async () => {
