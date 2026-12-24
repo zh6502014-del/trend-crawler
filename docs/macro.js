@@ -14,6 +14,20 @@
     vix: { short: 'VIX', title: 'VIX 恐慌指數（美股）', kind: 'risk', color: '#e5465c', dec: 2, refs: [[20, '20'], [30, '30']], refNote: '虛線 20、30 是常見的經驗分界（20 以上轉緊張、30 以上偏恐慌），不是官方標準。' },
     tw_vix: { short: '台灣 VIX', title: '台灣 VIX（臺指選擇權波動率指數）', kind: 'risk', color: '#e8921c', dec: 2 },
     crypto_fng: { short: '加密貨幣恐慌貪婪', title: '加密貨幣恐慌貪婪指數', kind: 'risk', color: '#14b08b', dec: 0, min: 0, max: 100, refs: [[25, '25'], [75, '75']], refNote: '0 = 極度恐慌、100 = 極度貪婪；衡量的是加密貨幣市場，不是股市。虛線 25、75 只是參考。' },
+    // kind: flow = 只描述狀態，漲跌不上色
+    tw_turnover: { short: '大盤成交金額', title: '上市成交金額（億元）', kind: 'flow', color: '#7c8aa5', dec: 0, suffix: ' 億', chart: 'turnover', refNote: '柱子是每日成交金額，線是前 20 個交易日的平均（不含當天）。' },
+    tw_breadth: { short: '站上 60 日均線的股票', title: '收盤價高於 60 日均線的股票比例', kind: 'flow', color: '#14b08b', dec: 1, suffix: '%', min: 0, max: 100, refs: [[50, '50%']], refNote: '上市與上櫃普通股。比例低但指數還在高檔，代表上漲只靠少數股票。用本專案的收盤價計算，未調整除權息。' },
+    otc_sh_foreign: { short: '上櫃外資佔比', title: '誰在交易：上櫃成交金額佔比（每日估算）', kind: 'flow', color: '#4d6ef0', dec: 1, suffix: '%', chart: 'shares', refNote: '只有上櫃：上市的每日三大法人資料沒有開放授權，所以不抓。佔比＝（買進＋賣出）÷ 2 ÷ 上櫃成交金額。「其他」不等於散戶，還包含一般公司與造市交易。' },
+    otc_sh_trust: { short: '投信', color: '#14b08b', dec: 1, suffix: '%' },
+    otc_sh_dealer: { short: '自營商', color: '#c9a227', dec: 1, suffix: '%' },
+    otc_sh_other: { short: '其他（含散戶）', color: '#a3acbd', dec: 1, suffix: '%' },
+    tw_retail_m: { short: '散戶成交佔比（每月官方）', title: '散戶與外資成交佔比（每月官方）', kind: 'flow', color: '#d9487d', dec: 1, suffix: '%', chart: 'monthly', stale: 100, refNote: '證交所公布的自然人與外資成交金額比重。每月一筆，公布時間較晚；沒有點的月份是還沒有資料。' },
+    tw_foreign_m: { short: '外資', color: '#4d6ef0', dec: 1, suffix: '%' },
+    otc_daytrade: { short: '上櫃當沖佔比', title: '上櫃當沖佔成交金額比例', kind: 'flow', color: '#e8921c', dec: 1, suffix: '%', refNote: '越高代表短線交易越多。只有上櫃：上市的每日統計沒有開放授權。' },
+    tw_margin: { short: '融資餘額', title: '上市融資餘額（萬張）', kind: 'flow', color: '#a86f1a', dec: 1, suffix: ' 萬張', refNote: '借錢買進、還沒還的張數，由各股票加總，不是金額。來源沒有標日期，資料日可能差一個交易日。' },
+    tmf_ls: { short: '微台散戶多空比', title: '微台散戶多空比（推估）', kind: 'flow', color: '#8a63d2', dec: 1, suffix: '%', chart: 'bars', refNote: '微型臺指期貨全市場未平倉扣掉三大法人後，（多單 − 空單）÷ 全市場未平倉。正數偏多、負數偏空。常被當反指標，但沒有找到嚴謹驗證。' },
+    tx_foreign: { short: '外資台指期淨部位', title: '外資臺股期貨未平倉淨口數', kind: 'flow', color: '#4d6ef0', dec: 0, suffix: ' 口', chart: 'bars', refNote: '負數是淨空單。外資常用空單替手上的股票避險，所以淨空單多不等於看壞。' },
+    us_fsi: { short: '美國金融壓力指數', title: '美國金融壓力指數（每週）', kind: 'risk', color: '#8a63d2', dec: 2, refs: [[0, '0 = 正常']], stale: 21, refNote: '聖路易聯邦準備銀行編製（STLFSI4，取自 FRED）。0 是正常水準，越高代表金融市場資金與信用壓力越大。' },
     idx_tw: { short: '台灣 加權指數', title: '台灣 加權指數', kind: 'price', color: '#d9487d', dec: 2, flag: '台', tw: true, dash: true },
     idx_us: { short: '美國 S&P 500', title: '美國 S&P 500', kind: 'price', color: '#4d6ef0', dec: 2, flag: '美' },
     idx_jp: { short: '日本 日經 225', title: '日本 日經 225', kind: 'price', color: '#14b08b', dec: 2, flag: '日' },
@@ -22,9 +36,10 @@
     gold_twd_qian: { short: '台幣金價（每台錢）', title: '台幣金價（每台錢，換算）', kind: 'price', color: '#a86f1a', dec: 0, prefix: 'NT$', tw: true },
   };
   const SECTIONS = [
-    { id: 'fear', title: '① 恐慌與情緒', ids: ['vix', 'tw_vix', 'crypto_fng'] },
-    { id: 'world', title: '② 主要股市指數（美、日、台）', ids: ['idx_tw', 'idx_us', 'idx_jp'], compare: true },
-    { id: 'gold', title: '③ 黃金與匯率', ids: ['gold_usd', 'usdtwd', 'gold_twd_qian'], gold: true },
+    { id: 'fear', title: '① 恐慌與情緒', ids: ['vix', 'tw_vix', 'crypto_fng', 'us_fsi'] },
+    { id: 'flow', title: '② 台股成交與參與者（參考用，不計分）', ids: ['tw_turnover', 'tw_breadth', 'tw_retail_m', 'tw_margin', 'otc_sh_foreign', 'otc_daytrade', 'tmf_ls', 'tx_foreign'] },
+    { id: 'world', title: '③ 主要股市指數（美、日、台）', ids: ['idx_tw', 'idx_us', 'idx_jp'], compare: true },
+    { id: 'gold', title: '④ 黃金與匯率', ids: ['gold_usd', 'usdtwd', 'gold_twd_qian'], gold: true },
   ];
   const ALL_IDS = SECTIONS.flatMap((s) => s.ids);
 
@@ -39,7 +54,21 @@
   function invalidate() { cache = null; }
 
   // ── 純函式（可單獨測試）────────────────────────────────────────────────
-  const fmt = (def, v) => (num(v) ? (def.prefix || '') + nf(v, def.dec) : '—');
+  const fmt = (def, v) => (num(v) ? (def.prefix || '') + nf(v, def.dec) + (def.suffix || '') : '—');
+  const AVG_DAYS = 20;
+  const MIN_POINTS = 5; // 每天累積的序列，點太少時不畫圖
+  // 每一天之前 20 個交易日的平均（不含當天）；不足 20 天為 null
+  const priorAvg = (rows) => rows.map((_, i) => (i < AVG_DAYS ? null : rows.slice(i - AVG_DAYS, i).reduce((a, r) => a + r.value, 0) / AVG_DAYS));
+  function flowSub(id, rows, series) {
+    const last = rows[rows.length - 1];
+    const at = (k) => (series[k] || []).find((r) => r.as_of === last.as_of)?.value;
+    if (id === 'tw_turnover') { const a = priorAvg(rows)[rows.length - 1]; return a ? `前 20 日平均的 ${nf(last.value / a, 2)} 倍` : null; }
+    if (id === 'otc_sh_foreign') return `投信 ${fmt(DEFS.otc_sh_trust, at('otc_sh_trust'))}、自營商 ${fmt(DEFS.otc_sh_dealer, at('otc_sh_dealer'))}、其他 ${fmt(DEFS.otc_sh_other, at('otc_sh_other'))}`;
+    if (id === 'tw_retail_m') { const f = at('tw_foreign_m'); return num(f) ? `外資 ${nf(f, 1)}%、國內法人 ${nf(100 - f - last.value, 1)}%` : null; }
+    if (id === 'tmf_ls') return last.value > 0 ? '散戶偏多（推估）' : last.value < 0 ? '散戶偏空（推估）' : '多空相當';
+    if (id === 'tx_foreign') return last.value < 0 ? '淨空單（可能是避險）' : '淨多單';
+    return null;
+  }
   const daysSince = (iso) => Math.floor((Date.now() - Date.parse(iso + 'T00:00:00Z')) / 86400000);
   const sinceDate = (rows, days) => {
     if (!days || !rows.length) return '';
@@ -107,14 +136,14 @@
   }
 
   // ── 畫面 ───────────────────────────────────────────────────────────────
-  function card(id, rows, status) {
+  function card(id, rows, status, series = {}) {
     const def = DEFS[id];
     if (!rows?.length) {
       const off = String(status?.last_error || '').startsWith('未啟用');
       return `<div class="mc-card empty"><div class="mc-name">${esc(def.short)}</div><div class="mc-val">—</div><div class="mc-sub muted">${off ? '來源未啟用（見下方「資料來源與狀態」）' : '尚無資料'}</div></div>`;
     }
     const last = rows[rows.length - 1]; const ch = changeOf(rows);
-    const stale = daysSince(last.as_of) > STALE_DAYS;
+    const stale = daysSince(last.as_of) > (def.stale || STALE_DAYS);
     const high = Math.max(...rows.map((r) => r.value)); const pctl = percentile(rows, last.value);
     let tag = ''; let tagCls = '';
     if (id === 'vix') [tag, tagCls] = vixZone(last.value);
@@ -124,23 +153,25 @@
     else if (pctl != null) sub = `近 ${rows.length >= 700 ? '3 年' : rows.length + ' 個交易日'}第 ${pctl} 百分位`;
     else sub = '歷史累積中';
     if (id === 'tw_vix' && rows.length < 250) sub = `${pctl != null ? `目前 ${rows.length} 筆中第 ${pctl} 百分位` : '歷史累積中'}（每天累積）`;
+    if (def.kind === 'flow') sub = flowSub(id, rows, series) || sub;
     const dir = !ch || !ch.abs ? '' : ch.abs > 0 ? 'upd' : 'dnd';
-    const tone = def.kind === 'risk' ? (ch && ch.abs > 0 ? 'risk-up' : 'risk-dn') : (def.tw ? (ch && ch.abs > 0 ? 'tw-up' : ch && ch.abs < 0 ? 'tw-down' : '') : (ch && ch.abs > 0 ? 'up' : ch && ch.abs < 0 ? 'down' : ''));
-    const chg = ch ? `<span class="mc-chg ${tone}" data-dir="${dir}">${ch.abs > 0 ? '▲' : ch.abs < 0 ? '▼' : '—'} ${nf(Math.abs(ch.abs), def.dec)}${ch.pct != null ? `（${spct(ch.pct, 2)}）` : ''}</span>` : '';
+    const tone = def.kind === 'flow' ? 'flat' : def.kind === 'risk' ? (ch && ch.abs > 0 ? 'risk-up' : 'risk-dn') : (def.tw ? (ch && ch.abs > 0 ? 'tw-up' : ch && ch.abs < 0 ? 'tw-down' : '') : (ch && ch.abs > 0 ? 'up' : ch && ch.abs < 0 ? 'down' : ''));
+    const chg = ch ? `<span class="mc-chg ${tone}" data-dir="${dir}">${ch.abs > 0 ? '▲' : ch.abs < 0 ? '▼' : '—'} ${nf(Math.abs(ch.abs), def.dec)}${def.suffix === '%' ? ' 個百分點' : id === 'tx_foreign' ? ' 口' : ch.pct != null ? `（${spct(ch.pct, 2)}）` : ''}</span>` : '';
     const extra = id === 'gold_twd_qian' ? `<div class="mc-sub muted">約 NT$${nf(last.value / QIAN, 0)}／公克</div>` : '';
     return `<div class="mc-card${stale ? ' stale' : ''}" data-id="${esc(id)}">
       <div class="mc-name">${def.flag ? `<i class="mc-flag">${esc(def.flag)}</i>` : ''}${esc(def.short)}${tag ? `<b class="mc-tag ${esc(tagCls)}">${esc(tag)}</b>` : ''}</div>
       <div class="mc-row"><div class="mc-val">${esc(fmt(def, last.value))}</div>${spark(rows, def.color)}</div>
       <div>${chg}</div>
       <div class="mc-sub muted">${esc(sub)}</div>${extra}
-      <div class="mc-date muted">${esc(last.as_of)}${stale ? ' · <b class="warn-text">資料偏舊</b>' : ''}</div></div>`;
+      <div class="mc-date muted">${esc(id === 'tw_retail_m' ? last.as_of.slice(0, 7) + ' 整月' : last.as_of)}${stale ? ' · <b class="warn-text">資料偏舊</b>' : ''}</div></div>`;
   }
   const QIAN = 3.75;
 
   function chartBox(id, rows) {
     const def = DEFS[id];
     return `<figure class="mc-chart-card"><figcaption>${esc(def.title)}</figcaption>
-      ${rows?.length ? `<div class="mc-chart"><canvas data-chart="${esc(id)}" role="img" aria-label="${esc(def.title)}走勢圖"></canvas></div>`
+      ${rows?.length && !(def.kind === 'flow' && rows.length < MIN_POINTS) ? `<div class="mc-chart"><canvas data-chart="${esc(id)}" role="img" aria-label="${esc(def.title)}走勢圖"></canvas></div>`
+        : rows?.length ? `<div class="mc-chart empty muted">歷史累積中：目前 ${rows.length} 天，滿 ${MIN_POINTS} 天後畫圖</div>`
         : '<div class="mc-chart empty muted">尚無資料。請先在 Supabase 執行遷移，再手動執行一次 macro-crawl。</div>'}
       ${def.refNote ? `<p class="mc-note muted">${esc(def.refNote)}</p>` : ''}</figure>`;
   }
@@ -156,7 +187,7 @@
     const anyBad = lines.some((l) => l.bad);
     return `<details class="macro-sources"${anyBad ? ' open' : ''}><summary>資料來源與狀態${anyBad ? '（有來源需要注意）' : ''}</summary>
       <div class="source-status">${lines.map((l) => l.html).join('')}</div>
-      <p class="muted mc-foot">來源皆為免費，僅供個人研究，可能延遲或有誤，不是投資建議。VIX、美元兌台幣、S&amp;P 500、日經 225 優先取自聯準會聖路易分行 FRED（VIX 版權屬 CBOE，標普屬 S&amp;P Dow Jones Indices，日經屬日本經濟新聞社）；台灣 VIX 來自臺灣期貨交易所（編製公式由 CBOE／S&amp;P 授權），頁面只提供近三個月，之後每天累積；加權指數是本專案每天存的證交所收盤資料；加密貨幣恐慌貪婪來自 <a href="https://alternative.me/crypto/fear-and-greed-index/" target="_blank" rel="noopener">alternative.me</a>。國際金價取自 <a href="https://gold-api.com" target="_blank" rel="noopener">gold-api.com</a> 的現貨價（每天抓一次，從開始抓的那天起累積，來源不保證正確）。台幣金價是「國際金價 × 匯率 ÷ 31.1035 × 3.75」的理論換算，不含銀樓或銀行加價。各市場收盤日與時區不同，請看每張卡片上的資料日期。<br>顏色：台灣項目（加權指數、台幣金價）用台灣慣例「紅漲綠跌」；其他用國際慣例「綠漲紅跌」；恐慌類讀數不用漲跌色。</p></details>`;
+      <p class="muted mc-foot">來源皆為免費，僅供個人研究，可能延遲或有誤，不是投資建議。VIX、美元兌台幣、S&amp;P 500、日經 225 優先取自聯準會聖路易分行 FRED（VIX 版權屬 CBOE，標普屬 S&amp;P Dow Jones Indices，日經屬日本經濟新聞社）；台灣 VIX 來自臺灣期貨交易所（編製公式由 CBOE／S&amp;P 授權），頁面只提供近三個月，之後每天累積；加權指數是本專案每天存的證交所收盤資料；上市成交金額與融資來自臺灣證券交易所開放資料；上櫃佔比與當沖來自櫃買中心開放資料；每月佔比來自金管會開放資料與證交所公布數字；期貨部位來自臺灣期貨交易所開放資料（以上依政府資料開放授權條款使用）；美國金融壓力指數來自 Federal Reserve Bank of St. Louis, STLFSI4, retrieved from FRED；加密貨幣恐慌貪婪來自 <a href="https://alternative.me/crypto/fear-and-greed-index/" target="_blank" rel="noopener">alternative.me</a>。國際金價取自 <a href="https://gold-api.com" target="_blank" rel="noopener">gold-api.com</a> 的現貨價（每天抓一次，從開始抓的那天起累積，來源不保證正確）。台幣金價是「國際金價 × 匯率 ÷ 31.1035 × 3.75」的理論換算，不含銀樓或銀行加價。各市場收盤日與時區不同，請看每張卡片上的資料日期。<br>顏色：台灣項目（加權指數、台幣金價）用台灣慣例「紅漲綠跌」；其他用國際慣例「綠漲紅跌」；恐慌類讀數不用漲跌色。<br>This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.</p></details>`;
   }
 
   function summaryLine(series) {
@@ -176,7 +207,7 @@
     const { series, status } = cache;
     const rangeBar = `<div class="macro-bar"><div class="seg glass" role="tablist" aria-label="時間範圍">${RANGES.map(([k, l]) => `<button role="tab" data-range="${k}" aria-selected="${k === range}">${l}</button>`).join('')}</div><span class="muted">時間範圍套用到下方所有圖表</span></div>`;
     const sections = SECTIONS.map((sec) => {
-      const cards = sec.ids.map((id) => card(id, series[id], status[id])).join('');
+      const cards = sec.ids.map((id) => card(id, series[id], status[id], series)).join('');
       let body;
       if (sec.compare) {
         const any = sec.ids.some((id) => series[id]?.length);
@@ -224,24 +255,53 @@
     },
   };
 
+  function drawFlow(cv, id, series) {
+    const def = DEFS[id]; const all = series[id] || []; const rows = inRange(all, id === 'tw_retail_m' && !['1y', '3y'].includes(range) ? '1y' : range);
+    const { options, muted } = baseOptions(null); const labels = rows.map((r) => r.as_of);
+    const legend = { display: true, labels: { color: muted, boxWidth: 12 } };
+    const line = (k, data) => ({ label: DEFS[k].short, data, borderColor: DEFS[k].color, backgroundColor: DEFS[k].color, borderWidth: 2, pointRadius: 3, spanGaps: false });
+    const pick = (k) => { const m = new Map((series[k] || []).map((r) => [r.as_of, r.value])); return labels.map((d) => m.get(d) ?? null); };
+    let datasets; let type = 'bar';
+    if (def.chart === 'turnover') {
+      const avg = priorAvg(all).slice(all.length - rows.length);
+      datasets = [{ type: 'line', label: '前 20 日平均', data: avg, borderColor: '#e8921c', borderWidth: 2, pointRadius: 0 }, { label: '成交金額', data: rows.map((r) => r.value), backgroundColor: def.color + 'aa' }];
+      options.scales.y.beginAtZero = true;
+    } else if (def.chart === 'shares') {
+      datasets = ['otc_sh_foreign', 'otc_sh_trust', 'otc_sh_dealer', 'otc_sh_other'].map((k) => ({ label: k === 'otc_sh_foreign' ? '外資' : DEFS[k].short, data: pick(k), backgroundColor: DEFS[k].color, categoryPercentage: 0.9, barPercentage: 1 }));
+      options.scales.x.stacked = true; options.scales.y.stacked = true; options.scales.y.max = 100; options.plugins.legend = legend;
+    } else if (def.chart === 'monthly') {
+      type = 'line'; const months = [];                     // 補上沒有資料的月份，線才不會跨過去
+      for (let d = new Date(labels[0] + 'T00:00:00Z'); d.toISOString().slice(0, 10) <= labels[labels.length - 1]; d.setUTCMonth(d.getUTCMonth() + 1)) months.push(d.toISOString().slice(0, 10));
+      labels.splice(0, labels.length, ...months);
+      datasets = [{ ...line('tw_retail_m', pick('tw_retail_m')), label: '散戶' }, line('tw_foreign_m', pick('tw_foreign_m'))];
+      options.scales.x.ticks.callback = function (v) { return String(this.getLabelForValue(v)).slice(2, 7); }; options.plugins.legend = legend;
+    } else {
+      datasets = [{ label: def.short, data: rows.map((r) => r.value), backgroundColor: def.color + 'cc' }];
+    }
+    options.plugins.tooltip = { callbacks: { label: (c) => `${c.dataset.label}：${fmt(def, c.parsed.y)}` } };
+    charts.push(new Chart(cv, { type, data: { labels, datasets }, options }));
+  }
+
   function drawCharts(series) {
+    const worldIds = SECTIONS.find((x) => x.compare).ids;
     if (typeof Chart === 'undefined') return;
     host.querySelectorAll('canvas[data-chart]').forEach((cv) => {
       const id = cv.dataset.chart;
       if (id === 'compare') {
-        const per = Object.fromEntries(SECTIONS[1].ids.map((k) => [k, inRange(series[k] || [], range)]));
+        const per = Object.fromEntries(worldIds.map((k) => [k, inRange(series[k] || [], range)]));
         const labels = [...new Set(Object.values(per).flatMap((r) => r.map((x) => x.as_of)))].sort();
         const { options, muted } = baseOptions(null);
         options.plugins.legend = { display: true, labels: { color: muted, boxWidth: 12 } };
         options.plugins.tooltip = { callbacks: { label: (c) => `${c.dataset.label}：${num(c.parsed.y) ? c.parsed.y.toFixed(1) : '—'}` } };
         options.scales.y.ticks.callback = (v) => v;
-        const datasets = SECTIONS[1].ids.filter((k) => per[k].length).map((k) => {
+        const datasets = worldIds.filter((k) => per[k].length).map((k) => {
           const m = new Map(per[k].map((x) => [x.as_of, x.value])); const base = per[k][0].value;
           return { label: DEFS[k].short, data: labels.map((d) => (m.has(d) ? (m.get(d) / base) * 100 : null)), borderColor: DEFS[k].color, backgroundColor: DEFS[k].color, borderWidth: DEFS[k].dash ? 3 : 2, borderDash: DEFS[k].dash ? [6, 4] : [], pointRadius: 0, pointHitRadius: 8, tension: 0.1, spanGaps: true };
         });
         charts.push(new Chart(cv, { type: 'line', data: { labels, datasets }, options, plugins: [refPlugin] }));
         return;
       }
+      if (DEFS[id].chart) { drawFlow(cv, id, series); return; }
       const def = DEFS[id]; const rows = inRange(series[id] || [], range);
       const { options } = baseOptions(def);
       options.plugins.tooltip = { callbacks: { label: (c) => {
@@ -272,5 +332,5 @@
     draw();
   }
 
-  globalThis.Macro = { render, destroy, invalidate, _t: { fmt, inRange, percentile, changeOf, vixZone, fngCn, goldSplit, spct, RANGES, DEFS, SECTIONS } };
+  globalThis.Macro = { render, destroy, invalidate, _t: { fmt, inRange, percentile, changeOf, vixZone, fngCn, goldSplit, spct, priorAvg, flowSub, RANGES, DEFS, SECTIONS } };
 })();

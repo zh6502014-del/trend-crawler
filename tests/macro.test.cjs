@@ -71,3 +71,20 @@ test('Taiwan items use the Taiwan colour convention, everything else the interna
   assert.deepEqual(tw, ['gold_twd_qian', 'idx_tw']);
   assert.ok(!t.DEFS.usdtwd.tw && !t.DEFS.gold_usd.tw);
 });
+
+test('turnover is compared with the 20 days before it, not including itself', () => {
+  const t = load();
+  const r = rows([...Array(20).fill(100), 200]);
+  const avg = t.priorAvg(r);
+  assert.equal(avg[19], null); assert.equal(avg[20], 100);
+  assert.match(t.flowSub('tw_turnover', r, {}), /2\.00 倍/);
+  assert.equal(t.flowSub('tw_turnover', r.slice(0, 5), {}), null);
+});
+
+test('flow cards never call the remainder retail and state the direction as an estimate', () => {
+  const t = load(); const one = (v) => rows([v]);
+  const sub = t.flowSub('otc_sh_foreign', one(35.5), { otc_sh_trust: one(7.6), otc_sh_dealer: one(1.3), otc_sh_other: one(55.6) });
+  assert.match(sub, /其他 55\.6%/); assert.doesNotMatch(sub, /散戶/);
+  assert.match(t.flowSub('tw_retail_m', one(45.11), { tw_foreign_m: one(41.88) }), /國內法人 13\.0%/);
+  assert.match(t.flowSub('tmf_ls', one(-3), {}), /偏空（推估）/);
+});

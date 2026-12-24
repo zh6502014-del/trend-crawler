@@ -353,6 +353,15 @@ task('U61','成績單：失準時段與漏抓率','美股成績單顯示何時�
   o.tw=await text(p,'#rc-extras');assert.match(o.tw,/踩到的大跌股比大漲股多/);
 });
 
+task('U92','市場情緒顯示台股成交與參與者','八張卡片都有數字、「其他」不寫成散戶、點太少的序列說明累積中',['開啟市場情緒'],{},async(p)=>{
+  await p.evaluate(()=>{const add=(s,n,v)=>Array.from({length:n},(_,i)=>({series_id:s,as_of:new Date(Date.UTC(2026,8,1+i)).toISOString().slice(0,10),value:v+i,label:null}));
+    __data.macro_status=[];__data.macro_series=[...add('tw_turnover',25,7000),...add('otc_sh_foreign',8,30),...add('otc_sh_trust',8,5),...add('otc_sh_dealer',8,1),...add('otc_sh_other',8,40),...add('tw_retail_m',1,50),...add('tw_foreign_m',1,38),...add('otc_daytrade',8,40),...add('tw_margin',8,850),...add('tw_breadth',8,30),...add('tx_foreign',8,-90000),...add('tmf_ls',1,31)];});
+  await p.locator('[data-market=macro]').click();await p.locator('#macro-flow').waitFor();
+  const t=await text(p,'#macro-flow');
+  assert.match(t,/7,024 億/);assert.match(t,/前 20 日平均的 1\.00 倍/);assert.match(t,/其他 47\.0%/);assert.match(t,/國內法人 12\.0%/);assert.match(t,/歷史累積中：目前 1 天/);
+  assert.equal(await p.locator('#macro-flow canvas').count(),6);
+});
+
 before(async () => {
   const dir = process.env.USABILITY_ASSETS;
   const tableDir = dir || path.dirname(require.resolve('tabulator-tables'));

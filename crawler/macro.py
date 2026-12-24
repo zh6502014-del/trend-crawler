@@ -12,6 +12,8 @@
   usdtwd         FRED DEXTAUS（聯準會），備援 Yahoo Finance TWD=X
   idx_us / idx_jp  FRED SP500 / NIKKEI225，備援 Yahoo Finance
   idx_tw         專案自己已存的證交所加權指數（tw_price_days），不另外抓
+  us_fsi         FRED STLFSI4，聖路易聯儲金融壓力指數（每週）
+  tw_* / otc_* / tmf_ls / tx_foreign  台股成交、參與者、當沖、融資、期貨部位、均線比例，見 tw_market.py
   gold_usd       gold-api.com 免費現貨價（條款允許儲存與商業使用；每天抓一次、自己累積歷史），備援 Yahoo Finance
   gold_twd_qian  由金價與匯率換算：美元/盎司 × 匯率 ÷ 31.1035 × 3.75（理論值，不含銀樓或銀行加價）
 
@@ -54,6 +56,8 @@ INDICES = [
 LIMITS = {
     "vix": (5, 150), "tw_vix": (5, 150), "crypto_fng": (0, 100),
     "gold_usd": (100, 20000), "usdtwd": (15, 60), "gold_twd_qian": (1000, 400000),
+    "tw_turnover": (100, 100_000), "tw_margin": (50, 20_000), "tmf_ls": (-100, 100), "tx_foreign": (-500_000, 500_000), "us_fsi": (-10, 20),
+    **{k: (0, 100) for k in ("otc_sh_foreign", "otc_sh_trust", "otc_sh_dealer", "otc_sh_other", "otc_daytrade", "tw_retail_m", "tw_foreign_m", "tw_breadth")},
 }
 INDEX_LIMIT = (1, 10_000_000)
 
@@ -265,6 +269,7 @@ def build_jobs(since: dt.date, store=None):
     yahoo = lambda sym: (f"Yahoo {sym}", lambda: fetch_yahoo(sym, since))  # noqa: E731
     jobs = [
         ("vix", "FRED VIXCLS", lambda: (fetch_fred("VIXCLS", since), "FRED VIXCLS")),
+        ("us_fsi", "FRED STLFSI4", lambda: (fetch_fred("STLFSI4", since), "FRED STLFSI4（聖路易聯邦準備銀行）")),
         ("tw_vix", "期交所 TAIWAN VIX", lambda: (fetch_taifex_vix(since), "期交所 TAIWAN VIX")),
         ("crypto_fng", "alternative.me", lambda: (fetch_fng(since), "alternative.me")),
         ("gold_usd", "gold-api.com", lambda: _first_ok(
@@ -282,6 +287,8 @@ def build_jobs(since: dt.date, store=None):
             jobs.append((sid, f"Yahoo {symbol}", (lambda s_=symbol: (fetch_yahoo(s_, since), f"Yahoo {s_}"))))
     if store is not None:
         jobs.append(("idx_tw", "證交所加權指數（專案已存）", lambda: (fetch_tw_index(store, since), "證交所加權指數（tw_price_days）")))
+        from .tw_market import TwMarket  # 台股成交與參與者
+        jobs += TwMarket(store, utcnow().astimezone(dt.timezone(dt.timedelta(hours=8))).date(), since).jobs()
     return jobs
 
 

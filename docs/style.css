@@ -486,6 +486,7 @@ select.field option { color: #131a2f; background: #fff; }
 .mc-spark { width: 96px; height: 28px; flex: 0 1 96px; min-width: 36px; }
 .mc-chg { font-size: 13px; font-weight: 600; }
 .mc-chg.risk-up { color: var(--crowd); }
+.mc-chg.flat { color: var(--muted); }
 .mc-chg.risk-dn { color: var(--muted); }
 /* 台灣慣例：紅漲綠跌；其他沿用國際慣例（.up / .down 由專案原本的色票決定） */
 .mc-chg.tw-up { color: #d83a4a; }
@@ -495,6 +496,7 @@ select.field option { color: #131a2f; background: #fff; }
 .bad-text { color: var(--bad); }
 .mc-split { margin: 12px 0 0; font-size: 14px; }
 .mc-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-top: 12px; }
+@media (min-width: 1000px) { #macro-flow .mc-charts, #macro-flow .mc-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .mc-chart-card { margin: 12px 0 0; border: 1px solid var(--hair); border-radius: 14px; padding: 12px 14px; background: var(--glass); min-width: 0; }
 .mc-charts .mc-chart-card { margin: 0; }
 .mc-chart-card figcaption { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
