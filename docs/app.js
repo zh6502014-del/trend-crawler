@@ -918,6 +918,7 @@
       ${flagSections(f)}
       <div class="d-section"><h3>分數走勢</h3><div id="chart-score" class="chart-box"><p class="chart-note">載入中…</p></div></div>
       <div class="d-section"><h3 id="price-heading">近半年股價</h3><div id="chart-price" class="chart-box"><p class="chart-note">載入中…</p></div></div>
+      <div class="d-section"><h3>成交量</h3><div id="volume-box"><p class="chart-note">載入中…</p></div></div>
       <div class="d-section"><h3>資料來源</h3>
         <p class="chart-note">股價與成交值：證交所與櫃買中心每日收盤行情。營收：公開資訊觀測站的月營收與歷史月報。歷史可能經過修正，取得日期不等於當時公告日期；不直接用於無前視偏誤回測。市值是收盤價乘以發行股數。</p>
         <p class="chart-note">營收月份 ${esc(d.revenue_as_of?.slice(0,7) || '待更新')} · 歷史最近取得 ${esc(d.revenue_observed_at?.slice(0,10) || '未記錄')} · 評分版本 ${esc(d.scoring_version || '舊版代理指標')}</p>
@@ -937,7 +938,7 @@
     renderWatch(d);
     loadStockCharts(d.ticker, TW_CHARTS).catch((e) => {
       if (state.current !== d.ticker) return;
-      for (const id of ['#chart-score', '#chart-price']) $(id).innerHTML = `<p class="chart-note">圖表載入失敗：${esc(e?.message || e)}</p>`;
+      for (const id of ['#chart-score', '#chart-price', '#volume-box']) $(id).innerHTML = `<p class="chart-note">圖表載入失敗：${esc(e?.message || e)}</p>`;
     });
   }
 
@@ -1110,6 +1111,7 @@
       ${flagSections(f)}
       <div class="d-section"><h3>分數走勢</h3><div id="chart-score" class="chart-box"><p class="chart-note">載入中…</p></div></div>
       <div class="d-section"><h3 id="price-heading">近半年股價</h3><div id="chart-price" class="chart-box"><p class="chart-note">載入中…</p></div></div>
+      <div class="d-section"><h3>成交量</h3><div id="volume-box"><p class="chart-note">載入中…</p></div></div>
       <div class="d-section"><h3>資料來源</h3>
         <p class="chart-note">營收、毛利、淨利、現金與流通股數：SEC EDGAR 的公開財報資料（以最近一次申報為準，通常比實際晚一到三個月）。股價與成交額：Massive 的收盤資料。市值是股價乘以最近申報封面上的股數，所以可能與市場報價略有差距。點上方「SEC 申報」可以對照原文。</p>
       </div>
@@ -1132,7 +1134,7 @@
     loadSmart(d);
     loadStockCharts(d.ticker).catch((e) => {
       if (state.current !== d.ticker) return;
-      for (const id of ['#chart-score', '#chart-price']) $(id).innerHTML = `<p class="chart-note">圖表載入失敗：${esc(e?.message || e)}</p>`;
+      for (const id of ['#chart-score', '#chart-price', '#volume-box']) $(id).innerHTML = `<p class="chart-note">圖表載入失敗：${esc(e?.message || e)}</p>`;
     });
   }
 
@@ -1220,8 +1222,52 @@
     box.innerHTML = head + tr + hd + '<p class="chart-note">內部人買賣是公開申報，不等於看好；多人同時買進比單人買進更有參考價值。</p>';
   }
 
-  const US_CHARTS = { scores: 'scores', prices: 'price_series', note: '只會保存分數前 250 名的走勢。' };
-  const TW_CHARTS = { scores: 'tw_scores', prices: 'tw_price_series', note: '只保存主榜與分數前 400 名的走勢。' };
+  const US_CHARTS = { scores: 'scores', prices: 'price_series', lot: 1, unit: '股', note: '只會保存分數前 250 名的走勢。' };
+  const TW_CHARTS = { scores: 'tw_scores', prices: 'tw_price_series', lot: 1000, unit: '張', note: '只保存主榜與分數前 400 名的走勢。' };
+  const VOLUME_DAYS = 20;
+  // Points are [day, close, volume in shares]. Rows saved before volume was added have no third value.
+  // avg[i] is the mean of the 20 sessions BEFORE day i, so a spike does not dilute its own yardstick.
+  function volumeStats(series, lot = 1) {
+    const vol = (series || []).map((p) => (isNum(p[2]) ? p[2] / lot : null));
+    const avg = vol.map((_, i) => {
+      const w = i < VOLUME_DAYS ? [] : vol.slice(i - VOLUME_DAYS, i);
+      return w.length && w.every(isNum) ? w.reduce((a, b) => a + b, 0) / VOLUME_DAYS : null;
+    });
+    const last = vol.length ? vol[vol.length - 1] : null;
+    const base = avg.length ? avg[avg.length - 1] : null;
+    return { vol, avg, last, base, ratio: isNum(last) && base > 0 ? last / base : null };
+  }
+  const bigNum = (v) => (!isNum(v) ? '—' : v >= 1e8 ? nf(v / 1e8, 2) + ' 億' : v >= 1e5 ? nf(v / 1e4, 1) + ' 萬' : nf(v));
+  function drawVolume(series, src, scales) {
+    const box = $('#volume-box');
+    const v = volumeStats(series, src.lot);
+    if (!v.vol.some(isNum)) {
+      box.innerHTML = `<p class="chart-note">${series?.length ? '還沒有成交量，下一次每日更新後會出現。' : '沒有成交量走勢。'}${esc(src.note)}</p>`;
+      return;
+    }
+    const qty = (x) => (isNum(x) ? `${bigNum(x)} ${src.unit}` : '—');
+    box.innerHTML = `<dl class="facts">
+        <div><dt>${esc(series[series.length - 1][0])} 成交量</dt><dd>${qty(v.last)}</dd></div>
+        <div><dt>前 ${VOLUME_DAYS} 日平均</dt><dd>${qty(v.base)}</dd></div>
+        <div><dt>是平均的幾倍</dt><dd>${isNum(v.ratio) ? nf(v.ratio, 2) + ' 倍' : '—'}</dd></div>
+      </dl>
+      <div class="chart-box volume"><canvas aria-label="成交量走勢圖" role="img"></canvas></div>
+      <p class="chart-note">柱子是每日成交量，線是前 ${VOLUME_DAYS} 個交易日的平均（不含當天）。量大只代表交易變多，不分買賣方向，也不計入分數。</p>`;
+    state.charts.push(new Chart($('canvas', box), {
+      data: {
+        labels: series.map((p) => p[0]),
+        datasets: [
+          { type: 'line', label: `前 ${VOLUME_DAYS} 日平均`, data: v.avg, borderColor: css('--access'), borderWidth: 2, pointRadius: 0, tension: 0.15 },
+          { type: 'bar', label: '成交量', data: v.vol, backgroundColor: css('--muted') + '99', barPercentage: 1, categoryPercentage: 0.8 },
+        ],
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false }, scales,
+        plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${c.dataset.label}：${qty(c.parsed.y)}` } } },
+      },
+    }));
+  }
+
   async function loadStockCharts(ticker, src = US_CHARTS) {
     const sb = state.sb;
     const [hist, px] = await Promise.all([
@@ -1264,6 +1310,7 @@
       }));
     }
 
+    const sameWidth = (axis) => { axis.width = 64; };  // price and volume share one time axis, so line their plots up
     const pbox = $('#chart-price');
     const series = px.data?.series;
     if (series?.length) $('#price-heading').textContent = `近半年股價（截至 ${series[series.length - 1][0]}）`;
@@ -1274,8 +1321,14 @@
       state.charts.push(new Chart($('canvas', pbox), {
         type: 'line',
         data: { labels: series.map((p) => p[0]), datasets: [{ label: '收盤價', data: series.map((p) => p[1]), borderColor: css('--valid'), backgroundColor: css('--valid') + '22', borderWidth: 2, pointRadius: 0, fill: true, tension: 0.15 }] },
-        options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false }, scales: baseScales(), plugins: { legend: { display: false } } },
+        options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false }, scales: baseScales({ afterFit: sameWidth }), plugins: { legend: { display: false } } },
       }));
+    }
+    if (px.error) $('#volume-box').innerHTML = `<p class="chart-note">${esc(px.error.message)}</p>`;
+    else {
+      const scales = baseScales({ beginAtZero: true, afterFit: sameWidth });
+      Object.assign(scales.y.ticks, { maxTicksLimit: 4, callback: bigNum });
+      drawVolume(series, src, scales);
     }
   }
 

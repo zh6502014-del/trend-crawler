@@ -61,7 +61,7 @@ grant all on public.tw_entities, public.tw_signals, public.tw_scores, public.tw_
 create table if not exists public.tw_price_series (
   ticker     text primary key,
   updated_at timestamptz not null default now(),
-  series     jsonb not null           -- [["2026-10-14", 612.5], ...]
+  series     jsonb not null           -- [["2026-10-14", 612.5, 25865548], ...]  day, close, volume in shares (older rows: no volume)
 );
 alter table public.tw_price_series enable row level security;
 drop policy if exists read_authenticated on public.tw_price_series;

@@ -15,7 +15,7 @@ import pandas as pd
 import requests
 
 from . import config as cfg
-from .prices import price_metrics, validate_asof
+from .prices import price_metrics, validate_asof, with_volume
 
 BASE = "https://api.massive.com"
 
@@ -155,7 +155,7 @@ def load_prices(tickers, store=None):
             continue
         m = price_metrics(close[t], volume[t])
         if m and 0 <= (as_of - m["last_date"]).days <= 5:
-            metrics[t], closes[t] = m, close[t].dropna()
+            metrics[t], closes[t] = m, with_volume(close[t], volume[t])
     if not metrics:
         raise PriceSourceError("No usable stock price history")
     df = pd.DataFrame.from_dict(metrics, orient="index")

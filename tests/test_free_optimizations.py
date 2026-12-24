@@ -135,14 +135,14 @@ def test_price_series_keeps_last_130_closes():
     assert [r["ticker"] for r in rows] == ["2330"]          # a code with no prices is skipped
     s = rows[0]["series"]
     assert len(s) == tw.PRICE_SERIES_DAYS == 130
-    assert s[-1] == ["2026-05-20", 739.0] and s[0][0] < s[-1][0]
+    assert s[-1] == ["2026-05-20", 739.0, 0] and s[0][0] < s[-1][0]
 
 
 def test_price_series_skips_days_without_the_ticker():
     import datetime as dt
     from crawler import tw
     hist = {dt.date(2026, 5, 1): {"2330": [10.0, 0, 1]}, dt.date(2026, 5, 2): {}, dt.date(2026, 5, 3): {"2330": [11.0, 0, 1]}}
-    assert tw.price_series(hist, ["2330"])[0]["series"] == [["2026-05-01", 10.0], ["2026-05-03", 11.0]]
+    assert tw.price_series(hist, ["2330"])[0]["series"] == [["2026-05-01", 10.0, 0], ["2026-05-03", 11.0, 0]]
     assert tw.price_series({dt.date(2026, 5, 1): {"2330": [10.0, 0, 1]}}, ["2330"]) == []  # one point is not a chart
 
 
@@ -254,3 +254,20 @@ def test_digest_trust_buy_line_and_new_light():
     out = digest.tw_lines(rows, rows)
     assert any(x == "前 20 名投信連買：2330台積電" for x in out)
     assert digest.new_lights({"flags": ["trust_buy"]}, {"flags": []}) == ["投信連買"]
+
+
+def test_us_series_points_carry_volume_and_tolerate_plain_series():
+    import pandas as pd
+    from crawler import prices
+    idx = pd.to_datetime(["2026-05-01", "2026-05-04", "2026-05-05"])
+    s = prices.with_volume(pd.Series([10.0, None, 12.0], index=idx), pd.Series([1000.4, 5, float("nan")], index=idx))
+    assert prices.series_points(s) == [["2026-05-01", 10.0, 1000], ["2026-05-05", 12.0, None]]   # the day without a close goes, volumes stay aligned
+    assert prices.series_points(s, 1) == [["2026-05-05", 12.0, None]]
+    assert prices.series_points(pd.Series([10.0], index=idx[:1])) == [["2026-05-01", 10.0, None]]
+
+
+def test_tw_price_series_volume_is_in_shares():
+    import datetime as dt
+    from crawler import tw
+    hist = {dt.date(2026, 12, 22): {"2330": [2145.0, 23081444.0, 1, None]}, dt.date(2026, 12, 23): {"2330": [2065.0, 25865548.0, 1, None]}}
+    assert tw.price_series(hist, ["2330"])[0]["series"][-1] == ["2026-12-23", 2065.0, 25865548]

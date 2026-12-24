@@ -322,6 +322,20 @@ task('L40','手機熱度圖與首屏','所有面向不需橫向捲動；首屏�
 
 let browser;
 const assets = new Map();
+const volumeSeries = n => Array.from({length:n},(_,i)=>[new Date(Date.UTC(2026,8,1+i)).toISOString().slice(0,10),100+i,i===n-1?3000000:1000000]);
+task('U90','台股詳情顯示成交量（張）與倍數','量以張顯示，最新一日是前 20 日平均的 3 倍',['開啟 2330 詳情'],{link:'#t=2330'},async(p)=>{
+  await p.locator('#drawer-close').click();
+  await p.evaluate(s=>{__data.tw_price_series=[{ticker:'2330',series:s}];},volumeSeries(30));
+  await p.locator('.tabulator-row:visible',{hasText:'2330'}).first().click();
+  await p.locator('#volume-box canvas').waitFor();
+  const t=await text(p,'#volume-box');
+  assert.match(t,/3,000 張/);assert.match(t,/1,000 張/);assert.match(t,/3\.00 倍/);
+});
+task('U91','舊資料沒有成交量時說明原因','價格圖照常顯示，成交量區說明尚未更新',['開啟只有收盤價的美股詳情'],{},async(p)=>{
+  await stock(p,'FINB');await p.locator('#chart-price canvas').waitFor();
+  assert.match(await text(p,'#volume-box'),/下一次每日更新後會出現/);
+});
+
 before(async () => {
   const dir = process.env.USABILITY_ASSETS;
   const tableDir = dir || path.dirname(require.resolve('tabulator-tables'));

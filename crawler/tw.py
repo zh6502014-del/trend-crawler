@@ -371,13 +371,17 @@ PRICE_SERIES_TOP_N = 400   # best-scoring names (plus the whole main board) that
 PRICE_SERIES_DAYS = 130
 
 
+def _shares(bar) -> int | None:
+    return int(bar[1]) if len(bar) > 1 and bar[1] is not None else None
+
+
 def price_series(hist: dict, tickers, days: int = PRICE_SERIES_DAYS) -> list[dict]:
-    """{day: bars} -> [{ticker, updated_at, series: [[iso day, close], ...]}] for the last `days` trading days. Pure."""
+    """{day: bars} -> [{ticker, updated_at, series: [[iso day, close, volume in shares], ...]}] for the last `days` trading days. Pure."""
     now = dt.datetime.now(dt.timezone.utc).isoformat()
     recent = sorted(hist)[-days:]
     out = []
     for t in tickers:
-        pts = [[d.isoformat(), round(float(hist[d][t][0]), 4)] for d in recent if t in hist[d] and hist[d][t] and hist[d][t][0] is not None]
+        pts = [[d.isoformat(), round(float(hist[d][t][0]), 4), _shares(hist[d][t])] for d in recent if t in hist[d] and hist[d][t] and hist[d][t][0] is not None]
         if len(pts) >= 2:
             out.append({"ticker": t, "updated_at": now, "series": pts})
     return out

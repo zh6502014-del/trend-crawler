@@ -356,6 +356,7 @@ select.field option { color: #131a2f; background: #fff; }
 .flag-list li { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; color: var(--muted); }
 .flag-list .chip { flex: none; margin-top: 1px; }
 .chart-box { position: relative; height: 170px; }
+.chart-box.volume { height: 120px; margin-top: 8px; }
 .chart-note { font-size: 13px; color: var(--muted); padding: 10px 0; }
 
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; margin: 0; }

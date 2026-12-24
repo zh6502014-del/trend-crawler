@@ -10,6 +10,20 @@ import pandas as pd
 from . import config as cfg
 
 
+def with_volume(close: pd.Series, volume: pd.Series) -> pd.Series:
+    """The clean close series, carrying the matching volumes (shares) in attrs["volume"] for the detail chart."""
+    close = pd.to_numeric(close, errors="coerce").dropna()
+    close.attrs["volume"] = pd.to_numeric(volume, errors="coerce").reindex(close.index).tolist()
+    return close
+
+
+def series_points(close: pd.Series, days: int = 130) -> list[list]:
+    """Last `days` points for the detail chart: [iso day, close, volume]; volume is None when unknown. Pure."""
+    vol = close.attrs.get("volume") or [None] * len(close)
+    return [[d.date().isoformat(), round(float(c), 4), int(round(v)) if v is not None and v == v else None]
+            for (d, c), v in list(zip(close.items(), vol))[-days:]]
+
+
 def price_metrics(close: pd.Series, volume: pd.Series) -> dict | None:
     """Pure function: one ticker's daily close/volume → metrics. None if there isn't enough history."""
     close = pd.to_numeric(close, errors="coerce").dropna()
@@ -93,7 +107,7 @@ def _load_yahoo(tickers: list[str]):
             m = price_metrics(c, v)
             if m:
                 rows[t] = m
-                closes[t] = pd.to_numeric(c, errors="coerce").dropna()
+                closes[t] = with_volume(c, v)
         time.sleep(1.0)
 
     if spy_close is None or len(spy_close) < 130:

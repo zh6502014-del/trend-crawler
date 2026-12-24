@@ -154,7 +154,7 @@ def run_public(store) -> dict:
     top = scored.sort_values("score", ascending=False).head(cfg.PRICE_SERIES_TOP_N).index
     series = [
         {"ticker": t, "updated_at": now,
-         "series": [[d.date().isoformat(), round(float(c), 4)] for d, c in closes[t].iloc[-130:].items()]}
+         "series": prices.series_points(closes[t])}
         for t in top if t in closes
     ]
     code_hash = hashlib.sha256(Path(score.__file__).read_bytes()).hexdigest()
