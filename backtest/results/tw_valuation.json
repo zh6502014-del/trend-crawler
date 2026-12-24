@@ -68,201 +68,203 @@
   "2026-06-30",
   "2026-07-31",
   "2026-08-31",
-  "2026-09-30"
+  "2026-09-30",
+  "2026-10-31",
+  "2026-11-30"
  ],
- "rows": 65819,
+ "rows": 67729,
  "summary": {
   "cheap_1m": {
-   "months": 67,
-   "ic_mean": 0.0322,
-   "ic_t": 2.58,
-   "ic_pos_share": 0.642,
+   "months": 69,
+   "ic_mean": 0.0384,
+   "ic_t": 2.97,
+   "ic_pos_share": 0.652,
    "q1_to_q5": [
-    0.0121,
-    0.0132,
-    0.0117,
-    0.0129,
-    0.0129
+    0.0077,
+    0.0094,
+    0.0087,
+    0.0104,
+    0.0102
    ],
-   "spread_q5_q1": 0.0008,
-   "spread_pos_share": 0.552,
-   "universe_mean": 0.0116
+   "spread_q5_q1": 0.0025,
+   "spread_pos_share": 0.565,
+   "universe_mean": 0.0082
   },
   "growth_1m": {
-   "months": 67,
-   "ic_mean": 0.0131,
-   "ic_t": 1.16,
-   "ic_pos_share": 0.582,
+   "months": 69,
+   "ic_mean": 0.0089,
+   "ic_t": 0.79,
+   "ic_pos_share": 0.58,
    "q1_to_q5": [
-    0.0067,
-    0.0084,
-    0.0139,
-    0.0163,
-    0.0174
+    0.0036,
+    0.0059,
+    0.011,
+    0.0126,
+    0.0132
    ],
-   "spread_q5_q1": 0.0108,
-   "spread_pos_share": 0.597,
-   "universe_mean": 0.0116
+   "spread_q5_q1": 0.0096,
+   "spread_pos_share": 0.58,
+   "universe_mean": 0.0082
   },
   "growth_cheap_1m": {
-   "months": 67,
-   "ic_mean": 0.0343,
-   "ic_t": 3.37,
-   "ic_pos_share": 0.597,
+   "months": 69,
+   "ic_mean": 0.0361,
+   "ic_t": 3.61,
+   "ic_pos_share": 0.609,
    "q1_to_q5": [
-    0.0062,
+    0.0028,
+    0.007,
     0.0104,
-    0.0136,
-    0.0173,
-    0.0152
+    0.0137,
+    0.0125
    ],
-   "spread_q5_q1": 0.009,
-   "spread_pos_share": 0.567,
-   "universe_mean": 0.0116
+   "spread_q5_q1": 0.0097,
+   "spread_pos_share": 0.594,
+   "universe_mean": 0.0082
   },
   "psg_1m": {
-   "months": 67,
-   "ic_mean": 0.0285,
-   "ic_t": 2.95,
-   "ic_pos_share": 0.597,
+   "months": 69,
+   "ic_mean": 0.0298,
+   "ic_t": 3.14,
+   "ic_pos_share": 0.623,
    "q1_to_q5": [
-    0.009,
-    0.0094,
-    0.0124,
-    0.0152,
-    0.0168
+    0.0056,
+    0.0058,
+    0.0095,
+    0.0117,
+    0.0136
    ],
-   "spread_q5_q1": 0.0078,
-   "spread_pos_share": 0.612,
-   "universe_mean": 0.0116
+   "spread_q5_q1": 0.0081,
+   "spread_pos_share": 0.609,
+   "universe_mean": 0.0082
   },
   "cheap_3m": {
-   "months": 65,
-   "ic_mean": 0.0506,
-   "ic_t": 4.65,
-   "ic_pos_share": 0.723,
+   "months": 67,
+   "ic_mean": 0.0514,
+   "ic_t": 4.7,
+   "ic_pos_share": 0.716,
    "q1_to_q5": [
-    0.024,
-    0.0301,
-    0.0318,
-    0.0304,
-    0.0346
+    0.0222,
+    0.0271,
+    0.03,
+    0.0285,
+    0.032
    ],
-   "spread_q5_q1": 0.0105,
-   "spread_pos_share": 0.523,
-   "universe_mean": 0.0292
+   "spread_q5_q1": 0.0099,
+   "spread_pos_share": 0.507,
+   "universe_mean": 0.027
   },
   "growth_3m": {
-   "months": 65,
-   "ic_mean": 0.0022,
-   "ic_t": 0.21,
-   "ic_pos_share": 0.462,
+   "months": 67,
+   "ic_mean": 0.0008,
+   "ic_t": 0.08,
+   "ic_pos_share": 0.463,
    "q1_to_q5": [
-    0.0151,
-    0.0243,
-    0.036,
-    0.035,
-    0.0405
+    0.0134,
+    0.0219,
+    0.0338,
+    0.0332,
+    0.0375
    ],
-   "spread_q5_q1": 0.0254,
-   "spread_pos_share": 0.646,
-   "universe_mean": 0.0292
+   "spread_q5_q1": 0.0241,
+   "spread_pos_share": 0.642,
+   "universe_mean": 0.027
   },
   "growth_cheap_3m": {
-   "months": 65,
+   "months": 67,
    "ic_mean": 0.0408,
-   "ic_t": 4.07,
-   "ic_pos_share": 0.677,
+   "ic_t": 4.19,
+   "ic_pos_share": 0.687,
    "q1_to_q5": [
-    0.0126,
-    0.0244,
-    0.0359,
-    0.0415,
-    0.0366
+    0.0103,
+    0.0225,
+    0.034,
+    0.0384,
+    0.0346
    ],
-   "spread_q5_q1": 0.024,
-   "spread_pos_share": 0.677,
-   "universe_mean": 0.0292
+   "spread_q5_q1": 0.0243,
+   "spread_pos_share": 0.731,
+   "universe_mean": 0.027
   },
   "psg_3m": {
-   "months": 65,
-   "ic_mean": 0.0325,
-   "ic_t": 3.53,
-   "ic_pos_share": 0.646,
+   "months": 67,
+   "ic_mean": 0.0327,
+   "ic_t": 3.65,
+   "ic_pos_share": 0.657,
    "q1_to_q5": [
-    0.0166,
-    0.0238,
-    0.0344,
-    0.0349,
-    0.0412
+    0.0144,
+    0.0214,
+    0.0327,
+    0.0329,
+    0.0384
    ],
-   "spread_q5_q1": 0.0246,
-   "spread_pos_share": 0.677,
-   "universe_mean": 0.0292
+   "spread_q5_q1": 0.024,
+   "spread_pos_share": 0.687,
+   "universe_mean": 0.027
   },
   "cheap_6m": {
-   "months": 62,
-   "ic_mean": 0.0595,
-   "ic_t": 7.0,
-   "ic_pos_share": 0.742,
+   "months": 64,
+   "ic_mean": 0.0647,
+   "ic_t": 7.11,
+   "ic_pos_share": 0.766,
    "q1_to_q5": [
-    0.056,
-    0.0613,
-    0.0678,
-    0.0642,
-    0.0637
+    0.05,
+    0.0552,
+    0.0648,
+    0.0606,
+    0.0595
    ],
-   "spread_q5_q1": 0.0077,
-   "spread_pos_share": 0.597,
-   "universe_mean": 0.0602
+   "spread_q5_q1": 0.0095,
+   "spread_pos_share": 0.594,
+   "universe_mean": 0.0547
   },
   "growth_6m": {
-   "months": 62,
-   "ic_mean": -0.0192,
-   "ic_t": -1.94,
-   "ic_pos_share": 0.387,
+   "months": 64,
+   "ic_mean": -0.022,
+   "ic_t": -2.26,
+   "ic_pos_share": 0.375,
    "q1_to_q5": [
-    0.0458,
-    0.055,
-    0.0714,
-    0.0691,
-    0.0717
+    0.0423,
+    0.0515,
+    0.0672,
+    0.0648,
+    0.0643
    ],
-   "spread_q5_q1": 0.0259,
-   "spread_pos_share": 0.484,
-   "universe_mean": 0.0602
+   "spread_q5_q1": 0.022,
+   "spread_pos_share": 0.469,
+   "universe_mean": 0.0547
   },
   "growth_cheap_6m": {
-   "months": 62,
-   "ic_mean": 0.0303,
-   "ic_t": 3.83,
-   "ic_pos_share": 0.742,
+   "months": 64,
+   "ic_mean": 0.0324,
+   "ic_t": 4.12,
+   "ic_pos_share": 0.75,
    "q1_to_q5": [
-    0.0393,
-    0.0573,
-    0.0767,
-    0.0781,
-    0.0618
+    0.0347,
+    0.0526,
+    0.0726,
+    0.0733,
+    0.0569
    ],
-   "spread_q5_q1": 0.0226,
-   "spread_pos_share": 0.613,
-   "universe_mean": 0.0602
+   "spread_q5_q1": 0.0222,
+   "spread_pos_share": 0.594,
+   "universe_mean": 0.0547
   },
   "psg_6m": {
-   "months": 62,
-   "ic_mean": 0.0203,
-   "ic_t": 2.64,
-   "ic_pos_share": 0.694,
+   "months": 64,
+   "ic_mean": 0.022,
+   "ic_t": 2.91,
+   "ic_pos_share": 0.688,
    "q1_to_q5": [
-    0.0417,
-    0.0599,
-    0.0719,
-    0.0706,
-    0.069
+    0.0365,
+    0.0561,
+    0.0681,
+    0.0658,
+    0.0634
    ],
-   "spread_q5_q1": 0.0273,
-   "spread_pos_share": 0.645,
-   "universe_mean": 0.0602
+   "spread_q5_q1": 0.0269,
+   "spread_pos_share": 0.641,
+   "universe_mean": 0.0547
   }
  },
  "limits": [
@@ -271,5 +273,5 @@
   "market cap uses today's share count",
   "overlapping windows; months are not independent"
  ],
- "generated": "2026-10-18T12:06:58.629394+00:00"
+ "generated": "2026-12-24T02:13:04.478518+00:00"
 }
