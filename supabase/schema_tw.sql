@@ -134,7 +134,9 @@ left join lateral (
                 and pg.as_of = p.as_of and pg.scoring_version = g.scoring_version)
   order by p.as_of desc limit 1
 ) prev on true
-where s.as_of = (select max(as_of) from public.tw_scores);
+where s.as_of = (select max(as_of) from public.tw_scores)
+  and s.as_of >= current_date - 14
+  and exists (select 1 from public.tw_signals x where x.as_of = s.as_of);
 
 grant select on public.tw_latest_board to authenticated;
 

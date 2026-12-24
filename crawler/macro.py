@@ -12,7 +12,7 @@
   crypto_fng     alternative.me 加密貨幣恐慌貪婪指數（顯示處須標示出處）
   usdtwd         FRED DEXTAUS（聯準會），備援 Yahoo Finance TWD=X
   idx_us / idx_jp  FRED SP500 / NIKKEI225
-  idx_tw         專案自己已存的證交所加權指數（tw_price_days），不另外抓
+  idx_tw         證交所 OpenAPI FMTQIK（當月每日），每天累積
   us_fsi         FRED STLFSI4，聖路易聯儲金融壓力指數（每週）
   tw_* / otc_* / tmf_ls / tx_foreign  台股成交、參與者、當沖、融資、期貨部位、均線比例，見 tw_market.py
   gold_usd       gold-api.com 免費現貨價（條款允許儲存與商業使用；每天抓一次、自己累積歷史）
@@ -49,7 +49,7 @@ VOL_DAYS = 20
 # 要加回來：在這裡加一列，並同步 docs/macro.js 的 DEFS 與 SECTIONS。
 # 超出合理範圍的值視為來源出錯而丟棄，避免畫出一條突刺。
 LIMITS = {
-    "vix": (5, 150), "tw_vol": (0, 200), "crypto_fng": (0, 100),
+    "vix": (5, 150), "idx_tw": (1, 10_000_000), "tw_vol": (0, 200), "crypto_fng": (0, 100),
     "gold_usd": (100, 20000), "usdtwd": (15, 60), "gold_twd_qian": (1000, 400000),
     "tw_turnover": (100, 100_000), "tw_margin": (50, 20_000), "tmf_ls": (-100, 100), "tx_foreign": (-500_000, 500_000), "us_fsi": (-10, 20),
     **{k: (0, 20_000) for k in ("otc_amt_foreign", "otc_amt_trust", "otc_amt_dealer")},
@@ -137,21 +137,6 @@ def fetch_fng(since: dt.date) -> list[Point]:
     return parse_fng(_get(ALT_FNG, {"limit": 0, "format": "json"}).json())
 
 
-def fetch_tw_index(store, since: dt.date) -> list[Point]:
-    """加權指數：專案自己每天存的證交所收盤資料（tw_price_days.bars._TAIEX = [收盤, ...]），不另外抓外部來源。"""
-    rows = store.select("tw_price_days", {"select": "day,taiex:bars->_TAIEX", "day": f"gte.{since.isoformat()}", "order": "day.asc"}, page=500)
-    out: list[Point] = []
-    for r in rows:
-        bar = r.get("taiex")
-        if bar is None:
-            bar = (r.get("bars") or {}).get("_TAIEX")
-        try:
-            out.append((dt.date.fromisoformat(str(r["day"])[:10]), float(bar[0]), None))
-        except (TypeError, ValueError, IndexError, KeyError):
-            continue
-    return out
-
-
 def realised_vol(rows: list[Point], days: int = VOL_DAYS) -> list[Point]:
     """年化波動度（%）：最近 `days` 個交易日對數報酬的標準差 × √252。"""
     rows = sorted(rows)
@@ -195,8 +180,6 @@ def build_jobs(since: dt.date, store=None):
         ("idx_jp", "FRED NIKKEI225", lambda: (fetch_fred("NIKKEI225", since), "FRED NIKKEI225（日本經濟新聞社）")),
     ]
     if store is not None:
-        jobs.append(("idx_tw", "證交所加權指數（專案已存）", lambda: (fetch_tw_index(store, since), "證交所加權指數（tw_price_days）")))
-        jobs.append(("tw_vol", "本專案計算", lambda: (realised_vol(fetch_tw_index(store, since)), "加權指數收盤價，本專案計算")))
         from .tw_market import TwMarket  # 台股成交與參與者
         jobs += TwMarket(store, utcnow().astimezone(dt.timezone(dt.timedelta(hours=8))).date(), since).jobs()
     return jobs

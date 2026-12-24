@@ -31,12 +31,6 @@ TMF, TX = "微型臺指期貨", "臺股期貨"
 MA_DAYS = 60
 MIN_DAYS = 50        # 冷門股有幾天沒成交很常見，60 日內有 50 日收盤價就算
 
-# 證交所每月公布的成交金額比重（自然人, 外資）。金管會開放資料只保留 3 個月且更新較慢，缺的月份用這裡補。
-MONTHLY_KNOWN = {
-    "2025-11": (51.24, 37.59), "2025-12": (53.37, 33.59), "2026-02": (51.22, 38.06), "2026-03": (52.81, 36.04),
-    "2026-04": (53.02, 36.31), "2026-10": (50.72, 37.69), "2026-11": (45.11, 41.88),
-}
-
 
 class SourceDisabled(RuntimeError):
     """來源刻意沒有啟用（缺金鑰、需要先同意條款、或還在等隔天的資料）。不算失敗，只是略過。
@@ -77,6 +71,11 @@ def _rows(text: str, first: str) -> list[dict]:
 def parse_value(payload: list[dict]) -> dict[dt.date, float]:
     """FMTQIK 與 MI_INDEX4 都有 Date、TradeValue → {日期: 億元}"""
     return {_date(r["Date"]): round(_num(r["TradeValue"]) / 1e8, 2) for r in payload}
+
+
+def parse_taiex(payload: list[dict]) -> dict[dt.date, float]:
+    """FMTQIK → {日期: 加權指數收盤}（當月每個交易日）"""
+    return {_date(r["Date"]): _num(r["TAIEX"]) for r in payload if r.get("TAIEX")}
 
 
 def parse_margin(payload: list[dict]) -> tuple[float, float]:
@@ -238,12 +237,7 @@ class TwMarket:
 
     def monthly(self) -> dict[str, tuple[float, float]]:
         def load():
-            try:
-                got = parse_monthly(self._csv(FSC_MONTHLY))
-            except Exception as e:  # noqa: BLE001 - 每月一次的資料，抓不到時沿用已知月份
-                print(f"  每月佔比抓取失敗：{str(e)[:120]}")
-                got = {}
-            return {**got, **MONTHLY_KNOWN}
+            return parse_monthly(self._csv(FSC_MONTHLY))
         return self._once("monthly", load)
 
     def _inst(self):
@@ -253,13 +247,31 @@ class TwMarket:
         have = self.store.select("macro_series", {"select": "as_of", "series_id": "eq.tw_breadth", "order": "as_of.desc", "limit": "1"})
         back = 130 if have else 400     # 第一次把已存的股價全部算完，之後只補最近幾天
         rows = self.store.select("tw_price_days", {"select": "day,bars", "day": f"gte.{(self.today - dt.timedelta(days=back)).isoformat()}", "order": "day.asc"}, page=10)
-        return breadth({_date(r["day"]): r["bars"] or {} for r in rows})
+        got = breadth({_date(r["day"]): r["bars"] or {} for r in rows})
+        if not got:
+            raise SourceDisabled(f"累積中：需要 {MA_DAYS} 個交易日的收盤價，目前 {len(rows)} 天")
+        return got
+
+    def taiex(self) -> dict[dt.date, float]:
+        """以前每天存下的加上開放資料當月的，開放資料優先。"""
+        old = self.store.select("macro_series", {"select": "as_of,value", "series_id": "eq.idx_tw", "as_of": f"gte.{self.since.isoformat()}"})
+        return {**{_date(r["as_of"]): float(r["value"]) for r in old}, **parse_taiex(self._json(f"{TWSE_API}/FMTQIK"))}
+
+    def volatility(self) -> list[tuple]:
+        from .macro import realised_vol
+        idx = [(d, v, None) for d, v in self.taiex().items()]
+        got = realised_vol(idx)
+        if not got:
+            raise SourceDisabled(f"累積中：需要 21 個交易日的加權指數，目前 {len(idx)} 天")
+        return got
 
     def jobs(self) -> list[tuple]:
         pts = lambda m: [(d, v, None) for d, v in sorted(m.items())]  # noqa: E731
         month = lambda i: [(dt.date.fromisoformat(k + "-01"), v[i], k) for k, v in sorted(self.monthly().items())]  # noqa: E731
-        twse, otc, fsc, fut = "證交所 OpenAPI", "櫃買中心開放資料", "金管會開放資料 104026、證交所每月公布", "期交所 OpenAPI"
+        twse, otc, fsc, fut = "證交所 OpenAPI", "櫃買中心開放資料", "金管會開放資料 104026", "期交所 OpenAPI"
         return [
+            ("idx_tw", twse, lambda: (pts(self.taiex()), f"{twse} FMTQIK")),
+            ("tw_vol", "本專案計算", lambda: (self.volatility(), "加權指數收盤價，本專案計算")),
             ("tw_turnover", twse, lambda: (pts(self.turnover()), f"{twse} FMTQIK")),
             ("tw_breadth", "本專案計算", lambda: (pts(self.breadth()), "本專案已存的收盤價計算")),
             ("tw_retail_m", fsc, lambda: (month(0), fsc)),

@@ -18,6 +18,8 @@ const enc = encodeURIComponent;
 const MAIN_QUICK = [qr("今日", "今日"), qr("榜單", "榜單"), qr("自選", "自選"), qr("週報", "週報"), qr("大戶", "大戶"), qr("台股", "台股"), qr("更多功能", "更多功能")];
 const TW_QUICK = [qr("台股今日", "台股今日"), qr("台股榜單", "台股"), qr("自選", "自選"), qr("台股週報", "台股週報"), qr("台股法人", "台股法人"), qr("台股成績單", "台股成績單"), qr("美股榜單", "榜單")];
 
+const TW_BUILDING = "台股榜單重新累積中。舊股價和月營收因授權不明已刪除，要等開放資料存滿 60 個交易日才會重新計分。";
+
 // Extra line on the stock card. Never fatal: without the view the card is simply shown without it.
 const tenureLine = async (db, r, tw) => tenureText((await db.get(`${mk(tw).tenure}?ticker=eq.${enc(r.ticker)}&limit=1`).catch(() => []))[0], r);
 
@@ -198,6 +200,7 @@ export async function run(cmd, db, ctx) {
       const S = mk(cmd.tw), pg = cmd.page || 1, from = (pg - 1) * 10;
       const rows = await db.get(`${S.view}?board=eq.${S.main}&order=rank.asc&limit=10&offset=${from}`);
       const home = cmd.tw ? qr("台股榜單", "台股") : qr("榜單", "榜單");
+      if (!rows.length && cmd.tw && pg === 1) return withQuick(say(TW_BUILDING), MAIN_QUICK);
       if (!rows.length) return withQuick(say("沒有更多了。"), [home]);
       const more = rows.length === 10 && pg < 15 ? [qr("下一頁", (cmd.tw ? "台股 " : "榜單 ") + (pg + 1))] : [];
       const name = cmd.tw ? "台股主榜" : "主榜";
@@ -295,6 +298,7 @@ export async function run(cmd, db, ctx) {
       const S = mk(cmd.tw);
       const dates = (await db.get(`${S.scores}?board=eq.${S.main}&rank=eq.1&select=as_of&order=as_of.desc&limit=2`)).map((r) => r.as_of);
       if (!dates.length) return say("還沒有評分資料。");
+      if (cmd.tw && !(await db.get(`${S.view}?select=as_of&limit=1`)).length) return withQuick(say(TW_BUILDING), MAIN_QUICK);
       const cols = "ticker,board,rank,score";
       const [cur, prev] = await Promise.all([
         db.get(`${S.scores}?as_of=eq.${enc(dates[0])}&board=eq.${S.main}&select=${cols}&limit=1000`),

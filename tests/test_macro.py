@@ -44,16 +44,6 @@ def test_disabled_sources_are_skipped_without_failing_the_run():
     assert "macro_series" not in st.tables or not st.tables["macro_series"]
 
 
-def test_taiwan_index_is_read_from_the_projects_own_table_and_skips_bad_rows():
-    class Fake:
-        def select(self, table, params=None, page=1000):
-            assert table == "tw_price_days"
-            return [{"day": "2026-12-10", "taiex": [23000.5, 0, 0, None]},
-                    {"day": "2026-12-11", "bars": {"_TAIEX": [23100.0, 0, 0, None]}},
-                    {"day": "2026-12-12", "taiex": None}, {"day": "bad", "taiex": [1]}]
-    assert macro.fetch_tw_index(Fake(), D(2026, 12, 1)) == [(D(2026, 12, 10), 23000.5, None), (D(2026, 12, 11), 23100.0, None)]
-
-
 def test_job_list_prefers_official_sources_and_includes_taiwan_index():
     ids = [j[0] for j in macro.build_jobs(D(2026, 1, 1), store=object())]
     assert "idx_tw" in ids and "tw_vol" in ids and "tw_vix" not in ids

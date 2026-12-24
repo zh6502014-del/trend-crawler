@@ -333,9 +333,9 @@ def send_line(text: str, token: str, user_id: str, retry_key: str | None = None,
 
 
 def taiwan_section(store, today: dt.date, watch: list[str], alerts: list[dict]) -> tuple[dict | None, list[dict]]:
-    """Latest Taiwan board vs the one before, if it is fresh (made today or yesterday, UTC). Returns (section, fired alerts)."""
+    """Latest Taiwan board vs the one before, if it is fresh (TW_MAX_AGE_DAYS). Returns (section, fired alerts)."""
     dates = sorted({r["as_of"] for r in store.select("tw_scores", {"select": "as_of", "as_of": f"gte.{(today - dt.timedelta(days=14)).isoformat()}", "rank": "eq.1", "board": "eq.tw_main"})}, reverse=True)
-    if not dates or (today - dt.date.fromisoformat(str(dates[0])[:10])).days > 1:
+    if not dates or (today - dt.date.fromisoformat(str(dates[0])[:10])).days > TW_MAX_AGE_DAYS:
         return None, []  # no fresh Taiwan run since the last digest: say nothing rather than repeat yesterday
     cols = "ticker,as_of,board,rank,score,flags"
     cur = store.select("tw_scores", {"select": cols, "as_of": f"eq.{dates[0]}", "board": "eq.tw_main"})

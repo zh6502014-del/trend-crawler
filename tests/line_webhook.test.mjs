@@ -312,7 +312,7 @@ test("watchlist splits US and Taiwan", async () => {
 
 test("Taiwan today/week/report use the tw tables and the market's own date rule", async () => {
   const asked = [];
-  const db = mkDb({ "tw_scores?board=eq.tw_main&rank=eq.1": [{ as_of: "2026-10-16" }, { as_of: "2026-10-15" }], "tw_scores?as_of": [twRow], "user_watch": [], "tw_latest_board?board=eq.tw_main": [twRow], "tw_report_card": [] });
+  const db = mkDb({ "tw_scores?board=eq.tw_main&rank=eq.1": [{ as_of: "2026-10-16" }, { as_of: "2026-10-15" }], "tw_scores?as_of": [twRow], "user_watch": [], "tw_latest_board?select=as_of": [{ as_of: "2026-10-16" }], "tw_latest_board?board=eq.tw_main": [twRow], "tw_report_card": [] });
   const get = db.get; db.get = (p) => { asked.push(p); return get(p); };
   const today = await run(parseCommand("台股今日"), db, {});
   assert.equal(today[0].type, "flex");
@@ -599,4 +599,9 @@ test("cards stay inside LINE's limits and carry no empty text", () => {
 test("a Taiwan watchlist stock that enters the main board is reported as entering", () => {
   const out = todaySections([], [], { cur: [{ ticker: "2330", board: "tw_main", score: 70 }], prev: [{ ticker: "2330", board: "tw_watch", score: 69 }] }, {}, []);
   assert.match(out[0].text, /2330 進入主榜/);
+});
+
+test("while the Taiwan board is being rebuilt, 台股 and 台股今日 say so instead of showing an old ranking", async () => {
+  const db = mkDb({ "tw_scores?board=eq.tw_main&rank=eq.1": [{ as_of: "2026-12-24" }], "tw_latest_board?": [] });
+  for (const q of ["台股", "台股今日"]) assert.match(allText((await run(parseCommand(q), db, {}))[0]), /重新累積中/, q);
 });

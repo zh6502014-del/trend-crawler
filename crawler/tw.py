@@ -426,6 +426,9 @@ def save_price_series(store, hist: dict, scored: pd.DataFrame) -> int:
         return 0
 
 
+MIN_PRICE_DAYS = 60
+
+
 def run_tw(store, today: dt.date | None = None) -> dict:
     stats: dict = {}
     try:  # fail fast: do not spend 30 minutes fetching prices if the tables are not there
@@ -435,16 +438,18 @@ def run_tw(store, today: dt.date | None = None) -> dict:
     except Exception as e:  # noqa: BLE001
         raise RuntimeError(f"Taiwan research schema is missing or unreadable ({str(e)[:120]}). Run schema_tw.sql and migrations/20261018_research_radar.sql first.") from e
     hist = load_prices(store, today)
-    if len(hist) < 60:
-        raise RuntimeError(f"Only {len(hist)} Taiwan trading days of prices so far; need ≥60. Run again (it keeps what it fetched).")
+    # Revenue first: its feed only holds the latest month, so it must be kept even while there are too few prices to score.
+    revdf, shares, _ = load_fundamentals()
+    from . import tw_revenue
+    revenue_history, stats["revenue_history"] = tw_revenue.load_history(store, revdf, today)
+    if len(hist) < MIN_PRICE_DAYS:   # history was deleted on 2026-12-24 and is being rebuilt from open data
+        print(f"  tw: {len(hist)} of {MIN_PRICE_DAYS} trading days collected, no board yet")
+        return {**stats, "status": "building", "days": len(hist), "fresh": False}
     px = price_frame(hist)
     as_of = px.attrs["as_of"]
     stats.update(priced=len(px), as_of=as_of.isoformat(), days=len(hist))
     from .schedule_guard import tw_done
     stats["fresh"] = not tw_done(store, as_of)   # is this session's board new?
-    revdf, shares, _ = load_fundamentals()
-    from . import tw_revenue
-    revenue_history, stats["revenue_history"] = tw_revenue.load_history(store, revdf, today)
     revdf = tw_revenue.enrich(revdf, revenue_history, today)
     df = build_universe(px, revdf, shares)
     stats["scorable"] = len(df)

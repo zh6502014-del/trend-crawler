@@ -726,7 +726,7 @@ def test_digest_taiwan_section_freshness_and_alerts():
     assert sec["as_of"] == "2026-10-19" and [a["id"] for a in fired] == [7]
     assert any("2330" in x and "75→82" in x for x in sec["lines"])
     assert any("2454聯發科" in x for x in sec["lines"])
-    stale, none = digest.taiwan_section(st, dt.date(2026, 10, 22), ["2330"], alerts)   # 3 days old: stay quiet
+    stale, none = digest.taiwan_section(st, dt.date(2026, 10, 24), ["2330"], alerts)   # 5 days old: stay quiet
     assert stale is None and none == []
 
 

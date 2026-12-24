@@ -232,3 +232,17 @@ def test_no_source_that_forbids_automated_access_is_used():
     allowed = ("/openapi/v1/", "/web/stock/aftertrading/DAILY_CLOSE_quotes/", "/web/stock/3insti/", "/web/stock/trading/intraday_stat/")
     for path in re.findall(r"www\.tpex\.org\.tw(/[^\"\s]*)", code):
         assert path.startswith(allowed) and ("o=data" in path or "/openapi/" in path), path
+
+
+def test_too_few_prices_still_keeps_revenue_and_is_not_a_failure(monkeypatch):
+    """After the 2026-12-24 deletion the board waits for 60 sessions; the revenue feed must be saved meanwhile."""
+    from crawler import tw
+    from crawler.store import MemoryStore
+    hist = dict(list(_history().items())[-5:])
+    monkeypatch.setattr(tw, "load_prices", lambda store, today=None, **k: hist)
+    rev = pd.DataFrame({"name": ["a"], "exchange": ["TWSE"], "sector": ["x"], "ym": ["11509"], "rev_month": [2.0], "rev_prior": [1.0]}, index=["1000"])
+    monkeypatch.setattr(tw, "load_fundamentals", lambda: (rev, {}, None))
+    st = MemoryStore()
+    out = tw.run_tw(st, dt.date(2026, 10, 18))
+    assert out["status"] == "building" and out["days"] == 5 and out["fresh"] is False
+    assert len(st.select("tw_revenue_months")) == 1 and "tw_scores" not in st.tables

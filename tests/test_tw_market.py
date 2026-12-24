@@ -143,3 +143,18 @@ def test_waiting_is_a_skip_when_the_crawler_runs_as_a_script():
     failed = ns["run"](st, D(2026, 12, 23), jobs)
     assert not [f for f in failed if f.startswith("otc_")]
     assert st.tables["macro_status"][("otc_sh_other",)]["last_error"].startswith("未啟用")
+
+
+def test_index_accumulates_from_open_data_and_volatility_waits_for_enough_days():
+    import pytest
+    st = MemoryStore()
+    st.upsert("macro_series", [{"series_id": "idx_tw", "as_of": "2026-11-30", "value": 100.0, "label": None}], "series_id,as_of")
+    month = [{"Date": f"11512{d:02d}", "TradeValue": "1", "TAIEX": str(100 + d % 2)} for d in range(1, 21)]
+    mk = _mk(Get(FMTQIK=month), st)
+    idx = mk.taiex()
+    assert len(idx) == 21 and idx[D(2026, 12, 2)] == 100.0 and idx[D(2026, 11, 30)] == 100.0
+    assert len(mk.volatility()) == 1
+    with pytest.raises(m.SourceDisabled, match="累積中"):
+        _mk(Get(FMTQIK=month[:5])).volatility()
+    with pytest.raises(m.SourceDisabled, match="累積中"):
+        _mk(Get()).breadth()

@@ -14,11 +14,12 @@ before(async()=>{
 });
 after(async()=>await db.close());
 test('research migration is repeatable and preserves Taiwan board dependencies',async()=>{
+  const day=(n)=>new Date(Date.now()-n*86400000).toISOString().slice(0,10), D=day(1), OLD=day(16);   // the view hides boards older than 14 days
   await db.exec('create view public.tw_consumer as select ticker, ps, rel_val from public.tw_latest_board');
   await db.exec(`insert into tw_entities(ticker,name) values ('1234','Example');
-    insert into tw_scores(ticker,as_of,board) values ('1234','2026-10-16','tw_main');
+    insert into tw_scores(ticker,as_of,board) values ('1234','${D}','tw_main');
     insert into tw_signals(ticker,as_of,rev_3m_yoy,revenue_streak_months,scoring_version,ps,rel_val)
-      values ('1234','2026-10-16',.3,5,'tw-revenue-v3',2.5,.75);`);
+      values ('1234','${D}',.3,5,'tw-revenue-v3',2.5,.75);`);
   await db.exec(read('migrations/20261018_research_radar.sql'));
   await db.exec(read('migrations/20261019_tw_relative_value.sql'));
   await db.exec(read('migrations/20261018_research_radar.sql'));
@@ -34,10 +35,10 @@ test('research migration is repeatable and preserves Taiwan board dependencies',
   const valuation=(await db.query('select ps,rel_val from tw_latest_board')).rows[0];
   assert.equal(Number(valuation.ps),3);assert.equal(Number(valuation.rel_val),75);
   assert.equal((await db.query('select * from tw_consumer')).rows.length,1);
-  await db.exec(`insert into tw_scores(ticker,as_of,board,score,rank) values ('1234','2026-10-01','tw_main',88,1);
-    insert into tw_signals(ticker,as_of) values ('1234','2026-10-01');`);
+  await db.exec(`insert into tw_scores(ticker,as_of,board,score,rank) values ('1234','${OLD}','tw_main',88,1);
+    insert into tw_signals(ticker,as_of) values ('1234','${OLD}');`);
   assert.equal((await db.query('select score_7d from tw_latest_board')).rows[0].score_7d,null);
-  await db.exec("update tw_signals set scoring_version='tw-revenue-v3' where as_of='2026-10-01'");
+  await db.exec(`update tw_signals set scoring_version='tw-revenue-v3' where as_of='${OLD}'`);
   assert.equal(Number((await db.query('select score_7d from tw_latest_board')).rows[0].score_7d),88);
 });
 test('private cards isolate users and markets; anon and cache access denied',async()=>{
