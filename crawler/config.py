@@ -61,6 +61,10 @@ RUNWAY_MONTHS_WARN = 12
 DEEP_LOSS_MARGIN = -0.5       # net margin below -50%
 HIGH_DEBT_TO_EQUITY = 200     # long-term debt / equity, as a percentage
 DILUTION_WARN = 0.15          # share count up >15% vs ~6 months ago
+# Price tags (H5 in HYPOTHESES.md): both marked a higher chance of a 10% fall in every sample checked.
+OVERHEATED_RET_1M = 0.25
+WEAKENING_RET_1M = -0.10
+WEAKENING_DIST_HIGH = -0.30
 CROWDED_ATTENTION = 80        # attention score (0-100) at/above this
 DILUTION_LOOKBACK_DAYS = 180
 

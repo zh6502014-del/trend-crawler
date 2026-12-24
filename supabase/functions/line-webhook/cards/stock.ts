@@ -46,7 +46,8 @@ export function stockLead(s) {
   if (weak.length) bits.push(`${names(weak)}偏弱`);
   if (s.attention != null && s.attention >= 60) bits.push("已經很多人關注");
   if (!bits.length && has.length) bits.push("各面向都在中間，沒有特別突出");
-  const { risks } = splitFlags(s.flags);
+  const { high, risks } = splitFlags(s.flags);
+  if (high.length) bits.push(`大跌風險較高（${high.join("、")}）`);
   if (risks.length) bits.push(`有 ${risks.length} 項要查證`);
   return bits.join("，") || null;
 }
@@ -59,10 +60,10 @@ const pillars = (s) => [...PILLARS.map(([n, k, c]) => meter(n, s[k], c, num(s[k]
 const trend = (s, x) => (x.spark ? [x.spark, note(`近 ${x.n} 日分數 ${num(x.first, 0)} → ${num(s.score, 0)}`, { margin: "sm" })] : []);
 const HOW = "擁擠越高，總分扣越多。分數是和同市場的股票相比，不代表會漲。";
 
-function stockPages(s, { title, sub, main, key, numbers, signals, signalTitle, risks, tw }, extra, foot) {
+function stockPages(s, { title, sub, main, key, numbers, signals, signalTitle, high, risks, tw }, extra, foot) {
   const lead = stockLead(s);
   const front = page({ body: [scoreHead(s, title, sub, main), lead && txt(lead, { weight: "bold", margin: "md" }), extra.tenure && note(extra.tenure, { margin: "sm" }), ...trend(s, extra), rule(), ...pillars(s), rule(), ...key,
-    ...chipBlock(signalTitle, signals, T.up), ...chipBlock("風險與資料", risks, T.down), dateLine(s.as_of, tw)], foot });
+    ...chipBlock("大跌風險較高", high, T.warn), ...chipBlock(signalTitle, signals, T.body), ...chipBlock("其他要查證", risks, T.body), dateLine(s.as_of, tw)], foot });
   const back = page({ title: "詳細數字", sub: title, body: [...numbers, ...(extra.sectorRank ? [metric("產業內排名", `第 ${extra.sectorRank[0]} / ${extra.sectorRank[1]}`)] : []),
     rule(), ...(extra.drivers ? [note(extra.drivers, { color: T.body })] : []), note(HOW)] });
   return [front, back];
@@ -71,18 +72,18 @@ const footer = (s, extra, url) => (extra.freshLogin ? [webButton(s.ticker)] : ur
 const tone = (v) => ({ color: toneOf(v) });
 
 export function stockCard(s, smart, dash, extra = {}) {
-  const { signals, risks } = splitFlags(s.flags);
+  const { high, signals, risks } = splitFlags(s.flags);
   return card(`${s.ticker} 分數 ${num(s.score)}`, stockPages(s, {
     title: s.ticker, sub: [s.name, s.sector].filter(Boolean).join(" · "), main: s.board === "main",
     key: [metric("營收年增", pct(s.rev_yoy), tone(s.rev_yoy)), metric("6 個月強度（對 SPY）", pct(s.rs_6m), tone(s.rs_6m))],
     numbers: [metric("市值", usd(s.mkt_cap)), metric("日成交額", usd(s.dollar_vol))],
-    signals: [...tagNames(smart && smart.tags), ...signals], signalTitle: "大戶與訊號", risks, tw: false,
+    signals: [...tagNames(smart && smart.tags), ...signals], signalTitle: "大戶與訊號", high, risks, tw: false,
   }, extra, footer(s, extra, extra.url || deepLink(dash, s.ticker))));
 }
 
 // Taiwan: monthly revenue instead of quarterly, NT$, 上市/上櫃, 法人 instead of smart money
 export function twStockCard(s, extra = {}) {
-  const { signals, risks } = splitFlags(s.flags);
+  const { high, signals, risks } = splitFlags(s.flags);
   const opt = (v, ...m) => (v != null ? [metric(...m)] : []);
   return card(`${s.ticker} ${s.name || ""} 分數 ${num(s.score)}`, stockPages(s, {
     title: s.ticker + "  " + (s.name || ""), sub: ["台股", EXCH[s.exchange] || s.exchange, s.sector].filter(Boolean).join(" · "), main: s.board === "tw_main",
@@ -91,7 +92,7 @@ export function twStockCard(s, extra = {}) {
     numbers: [metric("股價", s.price != null ? "NT$ " + num(s.price, 2) : "—"), metric("累計營收年增", pct(s.rev_cum_yoy), tone(s.rev_cum_yoy)), metric("市值", twd(s.mkt_cap)), metric("日成交值", twd(s.dollar_vol)),
       ...opt(s.foreign_20d, "外資 20 日", spct(s.foreign_20d), tone(s.foreign_20d)), ...opt(s.trust_20d, "投信 20 日", spct(s.trust_20d), tone(s.trust_20d)),
       ...opt(s.pledge_ratio, "董監設質", ((s.pledge_ratio || 0) * 100).toFixed(0) + "%", s.pledge_ratio >= 0.3 ? { color: T.down } : {})],
-    signals, signalTitle: "訊號", risks, tw: true,
+    signals, signalTitle: "訊號", high, risks, tw: true,
   }, extra, footer(s, extra, extra.url)));
 }
 
@@ -122,7 +123,7 @@ export function compareCard(A, B, tw = false) {
 
 /** 解讀 without AI: the same facts as the card, read out in words. */
 export function explainCard(r, tw = false, extraNote = null) {
-  const { signals, risks } = splitFlags(r.flags), d = change7(r);
+  const { high, signals, risks } = splitFlags(r.flags), d = change7(r);
   const word = (v) => (v == null || !isFinite(v) ? "資料不足" : v >= 60 ? "較強" : v < 40 ? "偏弱" : "中等");
   const pillar = (n, k, what) => [cells([txt(n, { flex: 3, weight: "bold" }), txt(`${word(r[k])} ${num(r[k], 0)}`, { flex: 4, align: "end", weight: "bold", color: r[k] >= 60 ? T.up : r[k] < 40 ? T.down : T.ink })], { margin: "lg" }), txt(what, { size: "xs", color: T.muted, margin: "none" })];
   const crowd = r.attention == null ? "資料不足" : r.attention >= 60 ? "偏高" : r.attention < 40 ? "偏低" : "中等";
@@ -130,6 +131,6 @@ export function explainCard(r, tw = false, extraNote = null) {
     note(d == null ? "7 日變化資料不足" : `7 日變化 ${(d >= 0 ? "+" : "") + d.toFixed(1)}`, { margin: "sm" }), rule(),
     ...pillar("成長", "growth", tw ? "月營收年增與股價相對強度" : "營收成長與股價相對強度"), ...pillar("驗證", "validated", "成長有沒有持續、有沒有數字支持"), ...pillar("進場", "accessibility", "規模與成交量是否適合小資金"),
     cells([txt("擁擠", { flex: 3, weight: "bold" }), txt(`${crowd} ${num(r.attention, 0)}`, { flex: 4, align: "end", weight: "bold", color: r.attention >= 60 ? T.down : T.ink })], { margin: "lg" }), txt("越高代表越多人關注，總分會被扣", { size: "xs", color: T.muted, margin: "none" }),
-    ...chipBlock("訊號", signals, T.up), ...chipBlock("要查證", risks, T.down),
+    ...chipBlock("大跌風險較高", high, T.warn), ...chipBlock("訊號", signals, T.body), ...chipBlock("要查證", risks, T.body),
     dateLine(r.as_of, tw), note("只根據這份評分，無法判斷分數變動的原因，也不代表買賣建議。", { margin: "sm" }), extraNote && note(extraNote, { color: T.warn })] }));
 }

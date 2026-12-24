@@ -45,25 +45,27 @@
   const EXCH = { TWSE: '上市', TPEx: '上櫃', TPEX: '上櫃' };
 
   const FLAGS = {
-    revenue_history_short: { label: '營收歷史待補', tone: 'warn', help: '尚未取得可比較的連續六個月營收；缺漏不代表零成長。' },
-    stale_revenue: { label: '營收月份過期', tone: 'warn', help: '最近營收月份較舊，請核對資料來源。' },
-    short_runway: { label: '現金跑道短', tone: 'bad', help: '最近一季淨利為負，若虧損持續，以現有現金估計撐不到一年。' },
-    deep_loss: { label: '虧損深', tone: 'bad', help: '淨利率遠低於零，每賺一塊錢營收就虧很多。' },
-    high_debt: { label: '負債高', tone: 'warn', help: '負債權益比偏高，景氣或利率變差時更脆弱。' },
-    dilution: { label: '股本稀釋', tone: 'warn', help: '流通股數比約半年前增加不少，既有股東的比例被攤薄。' },
-    thin_volume: { label: '成交薄', tone: 'warn', help: '日均成交額偏低，小額也可能買貴、賣不掉。' },
-    micro_cap: { label: '市值極小', tone: 'warn', help: '市值很小，價格波動與資訊落差都會放大。' },
+    revenue_history_short: { label: '營收歷史待補', tone: '', help: '尚未取得可比較的連續六個月營收；缺漏不代表零成長。' },
+    stale_revenue: { label: '營收月份過期', tone: '', help: '最近營收月份較舊，請核對資料來源。' },
+    overheated: { label: '過熱', tone: 'risk', help: '近 1 個月漲了 25% 以上。這類股票波動大，之後可能續漲，也比較常大跌。' },
+    weakening: { label: '轉弱', tone: 'risk', help: '近 1 個月跌了 10% 以上，而且離近一年高點 30% 以上。' },
+    short_runway: { label: '現金跑道短', tone: 'risk', help: '最近一季淨利為負，若虧損持續，以現有現金估計撐不到一年。' },
+    deep_loss: { label: '虧損深', tone: 'risk', help: '淨利率遠低於零，每賺一塊錢營收就虧很多。' },
+    high_debt: { label: '負債高', tone: '', help: '負債權益比偏高，景氣或利率變差時更脆弱。' },
+    dilution: { label: '股本稀釋', tone: '', help: '流通股數比約半年前增加不少，既有股東的比例被攤薄。' },
+    thin_volume: { label: '成交薄', tone: '', help: '日均成交額偏低，小額也可能買貴、賣不掉。' },
+    micro_cap: { label: '市值極小', tone: '', help: '市值很小，價格波動與資訊落差都會放大。' },
     crowded: { label: '已擁擠', tone: '', help: 'Hacker News 提及與成交額都偏高，已經有不少人注意到，資訊落差變小。' },
-    inst_buy: { label: '法人買超', tone: 'ok', help: '只提供上櫃股。近 20 日三大法人（外資、投信、自營商）合計買超，占同期成交量 10% 以上（約前四分之一），而且最近 5 日仍在買。' },
-    trust_buy: { label: '投信連買', tone: 'ok', help: '只提供上櫃股。投信（國內基金）連續 3 個交易日以上淨買超，算到最新一個交易日。只是資料標示，不影響分數；單日買賣超可能受基金調整持股影響。' },
-    rev_high: { label: '營收創高', tone: 'ok', help: '最新公布的月營收，高於前 11 個月中任何一個月（創 12 個月新高）。只是資料標示，不影響分數。' },
-    multi_signal: { label: '多訊號共振', tone: 'ok', help: '成長、驗證兩個支柱各 70 分以上，加上「營收創高」「法人買超」，四項中亮了至少三項。上市股沒有法人資料，要前三項全亮。只是資料標示，不影響分數。' },
-    high_pledge: { label: '董監設質高', tone: 'warn', help: '董事與監察人持股中，已質押的比例達 30% 以上；股價下跌時可能被迫補繳或賣股。' },
-    insider_selling: { label: '內部人申報轉讓', tone: 'warn', help: '內部人申報預定轉讓（可能是賣出、贈與或信託），股數達已發行股數 0.2% 以上。' },
+    inst_buy: { label: '法人買超', tone: '', help: '只提供上櫃股。近 20 日三大法人（外資、投信、自營商）合計買超，占同期成交量 10% 以上（約前四分之一），而且最近 5 日仍在買。' },
+    trust_buy: { label: '投信連買', tone: '', help: '只提供上櫃股。投信（國內基金）連續 3 個交易日以上淨買超，算到最新一個交易日。只是資料標示，不影響分數；單日買賣超可能受基金調整持股影響。' },
+    rev_high: { label: '營收創高', tone: '', help: '最新公布的月營收，高於前 11 個月中任何一個月（創 12 個月新高）。只是資料標示，不影響分數。' },
+    multi_signal: { label: '多訊號共振', tone: '', help: '成長、驗證兩個支柱各 70 分以上，加上「營收創高」「法人買超」，四項中亮了至少三項。上市股沒有法人資料，要前三項全亮。只是資料標示，不影響分數。' },
+    high_pledge: { label: '董監設質高', tone: '', help: '董事與監察人持股中，已質押的比例達 30% 以上；股價下跌時可能被迫補繳或賣股。' },
+    insider_selling: { label: '內部人申報轉讓', tone: '', help: '內部人申報預定轉讓（可能是賣出、贈與或信託），股數達已發行股數 0.2% 以上。' },
     data_thin: { label: '資料不足', tone: '', help: '季度財報不足四季或缺毛利率（金融業看淨利率），這個分數可信度較低。' },
-    stale_fundamentals: { label: '基本面待更新', tone: 'warn', help: '基本面已超過例行更新期限；更新失敗或仍在排隊，請查看來源日期。' },
+    stale_fundamentals: { label: '基本面待更新', tone: '', help: '基本面已超過例行更新期限；更新失敗或仍在排隊，請查看來源日期。' },
   };
-  const RISK = new Set(['short_runway', 'deep_loss', 'high_debt', 'dilution']);
+  const RISK = new Set(['overheated', 'weakening', 'short_runway', 'deep_loss', 'high_debt', 'dilution']);
 
   const state = {
     sb: null, started: false, loading: false, controlsWired: false, runs: [], loadErrors: {}, rows: [], raises: [], run: null,
@@ -274,6 +276,7 @@
         state.tw = await pageAll((a, b) => sb.from('tw_latest_board').select('*').order('rank').range(a, b));
       } catch (e) { state.tw = []; state.loadErrors['台股榜單'] = e?.message || String(e); }
       const tenure = await Promise.allSettled([loadTenure(sb, 'board_tenure', rows), loadTenure(sb, 'tw_board_tenure', state.tw)]);
+      try { const rows = await pageAll((a, b) => sb.from('tag_card').select('*').order('as_of').order('market').order('tag').range(a, b)); state.tagRecords = { us: rows.filter((r) => r.market === 'us'), tw: rows.filter((r) => r.market === 'tw') }; } catch { state.tagRecords = null; /* optional */ }
       tenure.forEach((r, i) => { if (r.status === 'rejected') state.loadErrors[i ? '台股在榜天數' : '美股在榜天數'] = r.reason?.message || String(r.reason); });
     } catch (e) {
       state.started = false;
@@ -783,14 +786,16 @@
 
   // ── big-money signals ───────────────────────────────────────────────────
   const SMART = {
-    insider_cluster: { label: '內部人群買', tone: 'ok', help: '近 30 天有兩位以上的高層或董事在公開市場買進自家股票。' },
-    insider_buy: { label: '內部人買進', tone: 'ok', help: '近 30 天有內部人在公開市場買進，金額不小。' },
-    activist_13d: { label: '13D 積極持有', tone: 'warn', help: '近 90 天有人申報 Schedule 13D：持股超過 5%，而且可能想影響公司決策。' },
-    new_5pct: { label: '新增 5% 持有人', tone: 'ok', help: '近 90 天有人申報 Schedule 13G：被動持股超過 5%。' },
+    insider_cluster: { label: '內部人群買', tone: '', help: '近 30 天有兩位以上的高層或董事在公開市場買進自家股票。' },
+    insider_buy: { label: '內部人買進', tone: '', help: '近 30 天有內部人在公開市場買進，金額不小。' },
+    activist_13d: { label: '13D 積極持有', tone: '', help: '近 90 天有人申報 Schedule 13D：持股超過 5%，而且可能想影響公司決策。' },
+    new_5pct: { label: '新增 5% 持有人', tone: '', help: '近 90 天有人申報 Schedule 13G：被動持股超過 5%。' },
   };
+  // One rule for colour: amber dot = needs attention. Every other tag is plain grey text; red and green stay for up and down.
+  const tag = (f) => `<span class="tag ${f.tone === 'risk' ? 'risk' : ''}" title="${esc(f.help)}">${esc(f.label)}</span>`;
   const smartChips = (d) => {
     const t = (d.smart?.tags || []).filter((x) => SMART[x]);
-    return t.length ? `<div class="chips">${t.map((x) => `<span class="chip ${SMART[x].tone}" title="${esc(SMART[x].help)}">${esc(SMART[x].label)}</span>`).join('')}</div>` : '<span class="muted">—</span>';
+    return t.length ? `<div class="tags">${t.map((x) => tag(SMART[x])).join('')}</div>` : '';
   };
 
   // ── stock table ─────────────────────────────────────────────────────────
@@ -805,16 +810,19 @@
     return `<svg class="glyph" viewBox="0 0 29 30" width="29" height="30" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title>${bars}</svg>`;
   }
 
-  function chips(flags, max = 3) {
-    const f = (flags || []).filter((x) => FLAGS[x]);
-    if (!f.length) return '<span class="muted">—</span>';
-    const shown = f.slice(0, max).map((x) => `<span class="chip ${FLAGS[x].tone}" title="${esc(FLAGS[x].help)}">${esc(FLAGS[x].label)}</span>`).join('');
-    const rest = f.length > max ? `<span class="chip" title="${esc(f.slice(max).map((x) => FLAGS[x].label).join('、'))}">+${f.length - max}</span>` : '';
-    return `<div class="chips">${shown}${rest}</div>`;
+  const TAG_TIP = '琥珀色圓點：過去這類股票之後 10 個交易日大跌的比例較高。灰字：只是事實，沒有好壞之分。';
+  const riskTags = (d) => (d.flags || []).filter((x) => FLAGS[x]?.tone === 'risk');
+  // Risks first, then plain facts; at most two so the column stays on one line. Nothing to say → leave it empty.
+  function chips(flags, max = 2) {
+    const all = (flags || []).filter((x) => FLAGS[x]);
+    const f = [...all.filter((x) => FLAGS[x].tone === 'risk'), ...all.filter((x) => FLAGS[x].tone !== 'risk')];
+    if (!f.length) return '';
+    const rest = f.length > max ? `<span class="tag" title="${esc(f.slice(max).map((x) => FLAGS[x].label).join('、'))}">+${f.length - max}</span>` : '';
+    return `<div class="tags">${f.slice(0, max).map((x) => tag(FLAGS[x])).join('')}${rest}</div>`;
   }
 
   // Phone rows have no room for metric columns, so the two that explain the score sit under the name.
-  const nameCell = (d, sub) => `<div class="cell-name"><b>${esc(d.ticker)}</b><span>${esc(sub)}</span><span class="m-sub">營收 <i class="${tone(d.rev_yoy)}">${spct(d.rev_yoy)}</i>　強度 <i class="${tone(d.rs_6m)}">${spct(d.rs_6m)}</i></span></div>`;
+  const nameCell = (d, sub) => `<div class="cell-name"><b>${esc(d.ticker)}${riskTags(d).length ? `<i class="m-risk tag risk">${esc(FLAGS[riskTags(d)[0]].label)}</i>` : ''}</b><span>${esc(sub)}</span><span class="m-sub">營收 <i class="${tone(d.rev_yoy)}">${spct(d.rev_yoy)}</i>　強度 <i class="${tone(d.rs_6m)}">${spct(d.rs_6m)}</i></span></div>`;
   // ── time on the main board (board_tenure / tw_board_tenure): facts from saved boards, not a score input ──
   const LEFT_WHY = { no_data: '當天沒有評分資料', data: '財報或營收資料不足', price: '股價低於門檻', volume: '成交值低於門檻', cap_low: '市值低於門檻', cap_high: '市值超過上限', score: '分數下降', outranked: '名次被其他股票擠下', other: '原因不明' };
   const DRIVER = { growth: '成長', validated: '驗證', accessibility: '進場', attention: '擁擠上升' };
@@ -892,7 +900,7 @@
         { title: '大戶', field: 'smart_score', width: 138, sorter: 'number', responsive: 4,
           headerTooltip: '內部人買進（Form 4）與新增 5% 持有人（13D/13G），資料來自 SEC，分數 0 到 100',
           formatter: (c) => smartChips(c.getData()) },
-        { title: '風險標記', field: 'flags', minWidth: 170, widthGrow: 2, headerSort: false, responsive: 3, formatter: (c) => chips(c.getValue()) },
+        { title: '標籤', field: 'flags', headerTooltip: TAG_TIP, minWidth: 170, widthGrow: 2, headerSort: false, responsive: 3, formatter: (c) => chips(c.getValue()) },
       ],
     });
     t.on('tableBuilt', () => { state.stockReady = true; applyFilters(); openFromLink(); });
@@ -955,14 +963,14 @@
           formatter: (c) => `<span class="${tone(c.getValue())}">${spct(c.getValue(), 1)}</span>` },
         { title: '相對估值', field: 'rel_val', width: 104, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 4,
           headerTooltip: '「成長加便宜」在全市場的百分位（0–100，越高越有利）：近 12 月營收的市值比越低、近 3 個月營收年增越高，分數越高。回測只有微弱訊號，是同業相對位置，不是目標價，也不計入分數。',
-          formatter: (c) => isNum(c.getValue()) ? `<span class="${c.getValue() >= 70 ? 'up' : c.getValue() <= 30 ? 'down' : ''}">${Math.round(c.getValue())}</span>` : '—' },
+          formatter: (c) => isNum(c.getValue()) ? `${Math.round(c.getValue())}` : '—' },
         { title: '市值', field: 'mkt_cap', width: 124, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 4, formatter: (c) => twd(c.getValue()) },
         { title: '日成交值', field: 'dollar_vol', width: 124, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 5,
           headerTooltip: '20 日平均成交值', formatter: (c) => twd(c.getValue()) },
         tenureColumn(),
         { title: '自選', field: 'ticker', width: 60, headerSort: false, hozAlign: 'center', headerHozAlign: 'center', responsive: 4, formatter: (c) => starCell(c.getValue()) },
         { title: '產業', field: 'sector', width: 116, responsive: 6, formatter: (c) => esc(c.getValue() || '—') },
-        { title: '訊號與風險', field: 'flags', minWidth: 180, widthGrow: 2, headerSort: false, responsive: 3, formatter: (c) => chips(c.getValue()) },
+        { title: '標籤', field: 'flags', headerTooltip: TAG_TIP, minWidth: 180, widthGrow: 2, headerSort: false, responsive: 3, formatter: (c) => chips(c.getValue()) },
       ],
     });
     state.twTable.on('rowClick', (_e, row) => openTwStock(row.getData()));
@@ -987,6 +995,7 @@
         <span class="big">${nf(d.score, 1)}</span>
         <span class="meta">${boardName}第 ${nf(d.rank)} 名${diff !== null ? `，比約 7 天前${diff >= 0 ? '高' : '低'} ${Math.abs(diff).toFixed(1)}` : ''}</span>
       </div>
+      ${flagSections(f, true).risk}
       <div class="d-section radar-wrap"><div class="radar-box"><canvas id="radar" role="img" aria-label="四個面向雷達圖"></canvas></div><p class="chart-note">藍色是這檔，灰色是台股主榜的中位數。冷門度是擁擠的反面。</p></div>
       ${pillar(0, '成長', d.growth, `最新單月營收年增 ${spct(d.rev_yoy)}，6 個月相對強度 ${spct(d.rs_6m)}（相對加權指數）。`, beats(d.growth))}
       ${pillar(1, '驗證', d.validated, d.scoring_version === 'tw-revenue-v3' ? `實際連續 ${nf(d.revenue_streak_months)} 個月營收年增為正；已取得 ${nf(d.revenue_months)} 個月連續歷史。近三個月合計年增 ${spct(d.rev_3m_yoy, 1)}，比前三個月${isNum(d.rev_accel) ? '變化 ' + (d.rev_accel * 100).toFixed(1) + ' 個百分點' : '尚無法比較'}。` : '舊版僅使用單月與累計年增作代理，尚不能判斷連續成長；請等待新版爬蟲更新。')}
@@ -1007,7 +1016,7 @@
         </dl>
         <p class="chart-note">${d.exchange === 'TWSE' ? '上市股的三大法人資料沒有開放授權，所以不顯示。' : '法人欄位是買賣超股數除以同期成交股數，正數代表買超，只是參考線索，不計入分數。'}</p>
       </div>
-      ${flagSections(f)}
+      ${flagSections(f, true).rest}
       <div class="d-section"><h3>分數走勢</h3><div id="chart-score" class="chart-box"><p class="chart-note">載入中…</p></div></div>
       <div class="d-section"><h3 id="price-heading">近半年股價</h3><div id="chart-price" class="chart-box"><p class="chart-note">載入中…</p></div></div>
       <div class="d-section"><h3>成交量</h3><div id="volume-box"><p class="chart-note">載入中…</p></div></div>
@@ -1078,7 +1087,7 @@
             if (!dl) return '<span class="chip">未載明截止日</span>';
             if (dl < todayStr()) return '<span class="chip">已截止</span>';
             const left = daysUntil(dl);
-            return `<span class="chip ${left <= 7 ? 'warn' : 'ok'}" title="募資中">剩 ${nf(left)} 天</span>`;
+            return `<span class="chip ${left <= 7 ? 'warn' : ''}" title="募資中">剩 ${nf(left)} 天</span>`;
           } },
         { title: '申報日', field: 'filed_at', width: 108, sorter: 'string', responsive: 3 },
         { title: '募資額', field: 'target_amount', width: 150, sorter: 'number', hozAlign: 'right', headerHozAlign: 'right', responsive: 2,
@@ -1143,12 +1152,25 @@
     return `<div class="pillar"><div class="pillar-top"><i class="sw g${i}"></i><b>${label}</b><span class="val">${nf(val, 0)}</span></div>
       <div class="meter g${i}"><i style="width:${clamp(val)}%"></i></div><p>${text}</p>${why ? `<p class="why">${why}</p>` : ''}</div>`;
   }
-  // Positive signals (營收創高、投信連買…) are not risks, so they get their own heading.
-  function flagSections(f) {
-    const list = (xs) => `<ul class="flag-list">${xs.map((x) => `<li><span class="chip ${FLAGS[x].tone}">${esc(FLAGS[x].label)}</span><span>${esc(FLAGS[x].help)}</span></li>`).join('')}</ul>`;
-    const good = f.filter((x) => FLAGS[x].tone === 'ok'), risk = f.filter((x) => FLAGS[x].tone !== 'ok');
-    return `${good.length ? `<div class="d-section"><h3>正向訊號</h3>${list(good)}</div>` : ''}
-      <div class="d-section"><h3>風險標記</h3>${risk.length ? list(risk) : '<p class="chart-note">沒有觸發任何標記，不代表沒有風險。</p>'}</div>`;
+  // The record behind a tag (tag_card): each day compares the tagged names with that day's whole board. Null while thin.
+  const TAG_MIN_DAYS = 20;
+  function tagRecord(rows, name) {
+    const base = new Map(rows.filter((r) => r.tag === 'all' && r.n).map((r) => [r.as_of, r.drops / r.n]));
+    const mine = rows.filter((r) => r.tag === name && r.n && base.has(r.as_of));
+    if (mine.length < TAG_MIN_DAYS) return null;
+    const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+    return { days: mine.length, rate: mean(mine.map((r) => r.drops / r.n)), base: mean(mine.map((r) => base.get(r.as_of))) };
+  }
+  const tagRecordText = (r) => (r ? `過去 ${r.days} 份榜單，貼上後 10 個交易日內曾跌 10% 以上的比例：${pct0(r.rate)}（主榜平均 ${pct0(r.base)}）。` : '');
+  const pct0 = (v) => `${Math.round(v * 100)}%`;
+  function flagSections(f, tw) {
+    const rec = state.tagRecords?.[tw ? 'tw' : 'us'] || [];
+    const list = (xs, withRecord) => `<ul class="flag-list">${xs.map((x) => `<li>${tag(FLAGS[x])}<span>${esc(FLAGS[x].help)}${withRecord ? esc(tagRecordText(tagRecord(rec, x))) : ''}</span></li>`).join('')}</ul>`;
+    const risk = f.filter((x) => FLAGS[x].tone === 'risk'), rest = f.filter((x) => FLAGS[x].tone !== 'risk');
+    return {
+      risk: risk.length ? `<div class="d-section" id="tags"><h3>大跌風險較高</h3>${list(risk, true)}<p class="chart-note">這是過去的比例，不是預測，也不是賣出訊號。</p></div>` : '',
+      rest: rest.length ? `<div class="d-section" id="tags-rest"><h3>其他標籤</h3>${list(rest, true)}</div>` : '',
+    };
   }
   const beats = (v) => (isNum(v) ? `在今天被評分的股票裡，約贏過 ${Math.round(clamp(v))}% 的同類。` : '');
 
@@ -1192,6 +1214,7 @@
         <span class="big">${nf(d.score, 1)}</span>
         <span class="meta">${boardName}第 ${nf(d.rank)} 名${diff !== null ? `，比約 7 天前${diff >= 0 ? '高' : '低'} ${Math.abs(diff).toFixed(1)}` : ''}</span>
       </div>
+      ${flagSections(f, false).risk}
       <div class="d-section radar-wrap"><div class="radar-box"><canvas id="radar" role="img" aria-label="四個面向雷達圖"></canvas></div><p class="chart-note">藍色是這檔，灰色是主榜的中位數。冷門度是擁擠的反面。</p></div>
       ${pillar(0, '成長', d.growth, `營收年增 ${spct(d.rev_yoy)}，6 個月相對強度 ${spct(d.rs_6m)}（相對 SPY）。`, beats(d.growth))}
       ${pillar(1, '驗證', d.validated, `連續 ${nf(d.rev_streak)} 季營收季增，${marginLabel} ${pct(margin)}。${financial ? '金融業以淨利率衡量獲利能力。' : ''}`, isNum(margin) ? '' : `目前缺少${marginLabel}資料，請留意資料完整度。`)}
@@ -1201,7 +1224,7 @@
       <div class="d-section" id="research-card"></div>
       <div class="d-section"><h3>我的筆記</h3><div id="watch-box"></div></div>
       <div class="d-section"><h3>大戶動向</h3><div id="smart-box"><p class="chart-note">載入中…</p></div></div>
-      ${flagSections(f)}
+      ${flagSections(f, false).rest}
       <div class="d-section"><h3>分數走勢</h3><div id="chart-score" class="chart-box"><p class="chart-note">載入中…</p></div></div>
       <div class="d-section"><h3 id="price-heading">近半年股價</h3><div id="chart-price" class="chart-box"><p class="chart-note">載入中…</p></div></div>
       <div class="d-section"><h3>成交量</h3><div id="volume-box"><p class="chart-note">載入中…</p></div></div>
@@ -1302,7 +1325,7 @@
     }
     const tags = (sm?.tags || []).filter((x) => SMART[x]);
     const head = tags.length
-      ? `<ul class="flag-list">${tags.map((x) => `<li><span class="chip ${SMART[x].tone}">${esc(SMART[x].label)}</span><span>${esc(SMART[x].help)}</span></li>`).join('')}</ul>`
+      ? `<ul class="flag-list">${tags.map((x) => `<li>${tag(SMART[x])}<span>${esc(SMART[x].help)}</span></li>`).join('')}</ul>`
       : '<p class="chart-note">沒有達到訊號門檻，以下是近期申報。</p>';
     const tr = trades.length
       ? `<table class="mini"><thead><tr><th>申報日</th><th>人員</th><th>買/賣</th><th>金額</th></tr></thead><tbody>${trades.map((x) =>
@@ -1477,7 +1500,7 @@
         </div>
       </div>
       <div class="d-score">
-        <span class="chip ${open ? 'ok' : ''}">${open ? '募資中' : d.deadline ? '已截止' : '未載明截止日'}</span>
+        <span class="chip">${open ? '募資中' : d.deadline ? '已截止' : '未載明截止日'}</span>
         <span class="meta">${esc(d.form_type || 'C')} 申報於 ${esc(d.filed_at || '—')}${d.deadline ? '，截止 ' + esc(d.deadline) : ''}${left === null ? '' : open ? `，還剩 ${left} 天` : ''}</span>
       </div>
       <div class="d-section"><h3>募資進度</h3><div id="progress-box"><p class="chart-note">載入中…</p></div></div>

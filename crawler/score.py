@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from . import config as cfg
+from .tags import price_tags
 
 REQUIRED = ["price", "mkt_cap", "dollar_vol", "rev_yoy", "rs_6m"]
 
@@ -51,7 +52,7 @@ def quality_margin(r: pd.Series):
 
 
 def build_flags(r: pd.Series) -> list[str]:
-    f: list[str] = []
+    f: list[str] = price_tags(r)
     if r.get("fundamentals_stale") is True or r.get("fundamentals_stale") == 1:
         f.append("stale_fundamentals")
     if pd.notna(r.get("runway_months")) and r["runway_months"] < cfg.RUNWAY_MONTHS_WARN:

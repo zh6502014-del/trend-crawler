@@ -1,11 +1,16 @@
 // Numbers, dates, markets and Chinese labels. No LINE objects here.
 export const TAGS = { insider_cluster: "內部人群買", insider_buy: "內部人買進", activist_13d: "13D 積極持有", new_5pct: "新增 5% 持有人" };
-export const FLAGS = { short_runway: "現金撐不久", deep_loss: "虧損嚴重", high_debt: "高負債", dilution: "稀釋", thin_volume: "成交量薄",
+// Shown to raise the chance of a big fall (crawler/tags.py keeps the record). The only tags that get a colour.
+export const RISK_TAGS = ["overheated", "weakening", "short_runway", "deep_loss"];
+export const FLAGS = { overheated: "過熱", weakening: "轉弱", short_runway: "現金撐不久", deep_loss: "虧損嚴重", high_debt: "高負債", dilution: "稀釋", thin_volume: "成交量薄",
   micro_cap: "微型股", crowded: "擁擠", data_thin: "資料不足", high_pledge: "董監設質高", insider_selling: "內部人申報轉讓",
   stale_fundamentals: "基本面待更新", revenue_history_short: "營收歷史待補", stale_revenue: "營收月份過期" };
-// Positive labels: shown as signals, never under 風險.
+// Neutral facts: shown in grey, never under 大跌風險.
 export const SIGNALS = { inst_buy: "法人買超", trust_buy: "投信連買", rev_high: "營收創高", multi_signal: "多訊號共振" };
-export const splitFlags = (flags) => ({ signals: (flags || []).filter((f) => SIGNALS[f]).map((f) => SIGNALS[f]), risks: (flags || []).filter((f) => !SIGNALS[f]).map((f) => FLAGS[f] || f) });
+export const splitFlags = (flags) => {
+  const f = flags || [], name = (x) => FLAGS[x] || SIGNALS[x] || x;
+  return { high: f.filter((x) => RISK_TAGS.includes(x)).map(name), signals: f.filter((x) => SIGNALS[x]).map(name), risks: f.filter((x) => !SIGNALS[x] && !RISK_TAGS.includes(x)).map(name) };
+};
 export const tagNames = (tags) => (tags || []).map((t) => TAGS[t] || t);
 
 export const usd = (n) => {

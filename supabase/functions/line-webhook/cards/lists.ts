@@ -20,7 +20,7 @@ export function smartListCard(rows) {
 }
 export function smartCard(r) {
   return card(`${r.ticker} 大戶訊號：${tagNames(r.tags).join("、")}`, page({ title: `${r.ticker} 大戶訊號`, sub: NOT_SCORED, body: [
-    ...chipBlock("最近的申報", tagNames(r.tags), T.up), metric("訊號分數", num(r.score, 0))] }));
+    ...chipBlock("最近的申報", tagNames(r.tags), T.body), metric("訊號分數", num(r.score, 0))] }));
 }
 
 /** 法人 for one Taiwan stock. */

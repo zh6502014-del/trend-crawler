@@ -571,9 +571,9 @@ const uiRow = { ticker: "2330", name: "台積電", board: "tw_main", rank: 3, sc
 
 test("Taiwan card lists good signals apart from risks and never shows raw flag names", () => {
   const t = allText(twStockCard({ ...uiRow, flags: ["inst_buy", "rev_high", "trust_buy", "high_pledge", "revenue_history_short"] }));
-  assert.match(t, /訊號\n法人買超\n營收創高\n投信連買\n風險與資料\n董監設質高\n營收歷史待補/);
+  assert.match(t, /訊號\n法人買超\n營收創高\n投信連買\n其他要查證\n董監設質高\n營收歷史待補/);
   assert.doesNotMatch(t, /[a-z]+_[a-z]+/);
-  assert.doesNotMatch(allText(twStockCard({ ...uiRow, flags: ["rev_high"] })), /風險與資料/);
+  assert.doesNotMatch(allText(twStockCard({ ...uiRow, flags: ["rev_high"] })), /大跌風險|要查證/);
 });
 
 test("every button in 說明 and 工具箱 is a command the bot understands", async () => {

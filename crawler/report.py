@@ -13,6 +13,7 @@ import os
 import numpy as np
 
 from .capture import save_capture
+from .tags import save_tags
 
 TOP_N = 20
 HORIZONS = (5, 20)
@@ -206,8 +207,9 @@ def run_report(store, today: dt.date | None = None) -> dict:
             base = ("as_of", "horizon", "n", "avg_ret", "spy_ret", "excess", "hit_rate", "best", "best_ret", "worst", "worst_ret", "exit_day")
             store.upsert("report_card", [{k: r[k] for k in base} for r in out], "as_of,horizon")
     captured = save_capture(store, "us", list(closes), list(cohorts), closes_for)
-    print(f"  report: {len(cohorts)} cohorts, {len(out)} rows, {buckets} bucket rows, {captured} capture rows")
-    return {"cohorts": len(cohorts), "rows": len(out), "bucket_rows": buckets, "capture_rows": captured}
+    tagged = save_tags(store, "us", list(closes), list(cohorts), closes_for)
+    print(f"  report: {len(cohorts)} cohorts, {len(out)} rows, {buckets} bucket rows, {captured} capture rows, {tagged} tag rows")
+    return {"cohorts": len(cohorts), "rows": len(out), "bucket_rows": buckets, "capture_rows": captured, "tag_rows": tagged}
 
 
 def run_tw_report(store, today: dt.date | None = None) -> dict:
@@ -237,5 +239,6 @@ def run_tw_report(store, today: dt.date | None = None) -> dict:
     if out:
         save_report(store, "tw_report_card", out)
     captured = save_capture(store, "tw", list(closes), list(cohorts), lambda _: closes)
-    print(f"  tw report: {len(cohorts)} cohorts, {len(out)} rows, {buckets} bucket rows, {captured} capture rows")
-    return {"cohorts": len(cohorts), "rows": len(out), "bucket_rows": buckets, "capture_rows": captured}
+    tagged = save_tags(store, "tw", list(closes), list(cohorts), lambda _: closes)
+    print(f"  tw report: {len(cohorts)} cohorts, {len(out)} rows, {buckets} bucket rows, {captured} capture rows, {tagged} tag rows")
+    return {"cohorts": len(cohorts), "rows": len(out), "bucket_rows": buckets, "capture_rows": captured, "tag_rows": tagged}

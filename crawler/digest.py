@@ -111,13 +111,14 @@ def check_alerts(alerts: list[dict], rows: dict) -> list[dict]:
 
 
 LIGHTS = {"inst_buy": "法人買超", "trust_buy": "投信連買", "rev_high": "營收創高", "multi_signal": "多訊號共振"}
+RISKS = {"overheated": "過熱", "weakening": "轉弱"}
 
 
-def new_lights(row: dict, prev: dict) -> list[str]:
+def new_lights(row: dict, prev: dict, labels: dict | None = None) -> list[str]:
     """Display flags that are on today but were not on the previous snapshot. Needs both snapshots to carry flags."""
     if not prev or prev.get("flags") is None or row.get("flags") is None:
         return []
-    return [label for k, label in LIGHTS.items() if k in row["flags"] and k not in prev["flags"]]
+    return [label for k, label in (labels or LIGHTS).items() if k in row["flags"] and k not in prev["flags"]]
 
 
 LEFT_WHY = {"no_data": "當天沒有評分資料", "data": "財報或營收資料不足", "price": "股價低於門檻", "volume": "成交值低於門檻", "cap_low": "市值低於門檻",
@@ -161,6 +162,9 @@ def watch_lines(watch: list[str], today: dict, prev: dict, smart: dict, why: dic
         lit = new_lights(r, p)
         if lit:
             bits.append("新亮燈：" + "、".join(lit))
+        risk = new_lights(r, p, RISKS)
+        if risk:
+            bits.append("留意大跌風險：" + "、".join(risk))
         sm = smart.get(t) or {}
         if (sm.get("score") or 0) > 0 and sm.get("tags"):
             bits.append("大戶：" + "/".join(tags.get(x, x) for x in sm["tags"]))

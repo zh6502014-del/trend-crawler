@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { run, parseCommand, stockLead, compareLead, compareCard, explainCard, stockCard, twStockCard, todayCard, todaySections, weekCard, weekSections, topCard, smartListCard, flowsCard, flowsLead, flowsListCard,
   raiseCard, reportCard, temperatureCard, alertsCard, alertMenuCard, notifyCard, preferencesCard, quotaCard, statusCard, notesCard, noteCard, loginCard, helpCard, moreCard, datesCard, industryCard, FLAGS, SIGNALS } from "../supabase/functions/line-webhook/index.ts";
 import { radarCard, valueCard, researchCard, myResearchCard } from "../supabase/functions/line-webhook/cards/research.ts";
+import { T } from "../supabase/functions/line-webhook/ui.ts";
 import { explain } from "../supabase/functions/line-webhook/ai.ts";
 
 export const allText = (m) => { const out = []; const walk = (n) => { if (Array.isArray(n)) n.forEach(walk); else if (n && typeof n === "object") { if (n.type === "text" && typeof n.text === "string") out.push(n.text); Object.values(n).forEach(walk); } }; walk(m); return out.join("\n"); };
@@ -51,7 +52,7 @@ test("every reply is a card in the shared style, valid for LINE, with no raw cod
 });
 
 test("leads state what stands out and never overclaim", () => {
-  assert.equal(stockLead(us), "成長較強，進場偏弱，已經很多人關注，有 2 項要查證");
+  assert.equal(stockLead(us), "成長較強，進場偏弱，已經很多人關注，大跌風險較高（現金撐不久），有 1 項要查證");
   assert.equal(stockLead({ growth: 50, validated: 50, accessibility: 50, attention: 50 }), "各面向都在中間，沒有特別突出");
   assert.equal(stockLead({ flags: [] }), null);
   assert.equal(compareLead(us, { ...us, ticker: "B", score: 71 }), "兩檔分數差不多");
@@ -97,4 +98,13 @@ test("report card says when the list misses and how many big winners it caught",
   assert.match(t, /大漲股有進主榜\n10\.0%\n大跌股有進主榜\n6\.8%\n亂選會是\n7\.9%/);
   assert.match(t, /約 53% 本來就在門檻外/);
   assert.doesNotMatch(allText(samples().成績單), /有沒有抓到大漲股/);   // no capture rows yet: the page is left out
+});
+
+test("only 大跌風險 is coloured on the stock card; other tags are neutral", () => {
+  const m = twStockCard({ ticker: "2330", name: "台積電", board: "tw_main", rank: 1, score: 70, as_of: "2026-12-24", flags: ["inst_buy", "multi_signal", "overheated", "high_pledge"] });
+  const colour = {};
+  (function walk(x) { if (!x || typeof x !== "object") return; if (x.type === "text") colour[x.text] = x.color; Object.values(x).forEach(walk); })(m);
+  assert.match(allText(m), /大跌風險較高\n過熱[\s\S]*訊號\n法人買超\n多訊號共振[\s\S]*其他要查證\n董監設質高/);
+  assert.equal(colour["過熱"], T.warn);
+  for (const x of ["法人買超", "多訊號共振", "董監設質高"]) assert.equal(colour[x], T.body);
 });

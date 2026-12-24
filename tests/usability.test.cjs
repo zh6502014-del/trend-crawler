@@ -310,7 +310,7 @@ task('L39','手機點台股代號開啟詳情','點代號不會跳到外部網�
   await p.locator('[data-market=tw]').click();
   await p.locator('#tbl-tw .tabulator-row .cell-name b').first().click();await p.locator('#drawer.open').waitFor();
   assert.equal(await title(p),'2330');assert.equal(p.url().startsWith('https://usability.test/'),true);
-  assert.match(await text(p,'#drawer-body'),/正向訊號[\s\S]*法人買超[\s\S]*風險標記/);
+  assert.match(await text(p,'#drawer-body'),/大跌風險[\s\S]*過熱[\s\S]*其他標籤[\s\S]*法人買超/);
   await p.locator('#w-toggle').click();await p.waitForFunction(()=>__data.user_watch.some(r=>r.ticker==='2330'));
 });
 task('L40','手機熱度圖與首屏','所有面向不需橫向捲動；首屏至少看得到五檔',[],{width:390,height:844},async(p)=>{
@@ -351,6 +351,23 @@ task('U61','成績單：失準時段與漏抓率','美股成績單顯示何時�
   assert.match(o.us,/什麼時候失準/);assert.match(o.us,/樣本還不夠/);assert.match(o.us,/大漲股有進主榜\s*10\.0%\s*大跌股有進主榜\s*6\.8%\s*亂選會是\s*7\.9%/);assert.match(o.us,/抓到的大漲股比大跌股多/);
   await p.locator('[data-market=tw]').first().click();await p.locator('[data-tab=twreport]').first().click();await p.waitForFunction(()=>/加權指數/.test(document.querySelector('#rc-extras')?.textContent||''));
   o.tw=await text(p,'#rc-extras');assert.match(o.tw,/踩到的大跌股比大漲股多/);
+});
+
+task('U62','標籤顏色只有一種意思','只有大跌風險有琥珀色圓點且排最前；其他標籤是灰字、沒有底色；沒有標籤就留白；詳情附歷史比例',['看主榜標籤欄','開啟詳情','切到台股'],{width:1480},async(p,o)=>{
+  const cell=(t)=>p.locator(rows,{hasText:t}).locator('[tabulator-field=flags]');
+  assert.equal((await cell('FINB').innerText()).trim(),'');
+  assert.match(await cell('SOLR').innerText(),/^過熱\s*負債高\s*\+1$/);assert.match(await cell('MDTX').innerText(),/^現金跑道短\s*基本面待更新$/);
+  const look=await cell('SOLR').evaluate(c=>[...c.querySelectorAll('.tag')].map(t=>[getComputedStyle(t).backgroundColor,getComputedStyle(t,'::before').content!=='none',getComputedStyle(t).color]));
+  assert.deepEqual(look.map(x=>x[1]),[true,false,false]);assert.ok(look.every(x=>x[0]==='rgba(0, 0, 0, 0)'));assert.equal(look[1][2],look[2][2]);
+  await stock(p,'SOLR');o.risk=await text(p,'#tags');assert.match(o.risk,/過去 24 份榜單.*60%（主榜平均 40%）/);assert.match(o.risk,/不是賣出訊號/);await p.keyboard.press('Escape');
+  await stock(p,'MDTX');assert.doesNotMatch(await text(p,'#tags'),/份榜單/);await p.keyboard.press('Escape');
+  await p.locator('[data-market=tw]').first().click();await settle(p);
+  assert.match(await p.locator('#tbl-tw .tabulator-row',{hasText:'2330'}).locator('[tabulator-field=flags]').innerText(),/^過熱\s*法人買超\s*\+2$/);
+});
+task('U63','手機也看得到大跌風險','390px 沒有標籤欄，代號旁顯示琥珀色圓點與文字，不撐破版面',[],{width:390,height:844},async(p)=>{
+  const tag=p.locator(rows,{hasText:'SOLR'}).locator('.m-risk');assert.equal(await tag.innerText(),'過熱');assert.ok(await tag.isVisible());
+  assert.equal(await p.locator(rows,{hasText:'FINB'}).locator('.m-risk').count(),0);
+  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
 });
 
 task('U92','市場情緒顯示台股成交與參與者','八張卡片都有數字、「其他」不寫成散戶、點太少的序列說明累積中',['開啟市場情緒'],{},async(p)=>{

@@ -303,9 +303,15 @@ select.field option { color: #131a2f; background: #fff; }
   color: var(--ink);
   white-space: nowrap;
 }
-.chip.bad { background: color-mix(in srgb, var(--crowd) 22%, transparent); }
 .chip.warn { background: color-mix(in srgb, var(--access) 24%, transparent); }
-.chip.ok { background: color-mix(in srgb, var(--growth) 24%, transparent); }
+
+/* Stock tags: text only, no filled boxes. The amber dot is the one coloured mark and always means "higher risk of a big fall". */
+.tags { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.tabulator .tags { flex-wrap: nowrap; }
+.tag { font-size: 13px; line-height: 1.4; color: var(--muted); white-space: nowrap; font-style: normal; }
+.tag.risk { color: var(--ink); }
+.tag.risk::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: var(--access); vertical-align: 1px; }
+.m-risk { display: none; }
 
 .legend { padding: 14px 8px 0; font-size: 13.5px; }
 .legend p { margin: 0 0 8px; max-width: 78ch; }
@@ -354,7 +360,7 @@ select.field option { color: #131a2f; background: #fff; }
 .d-section h3 { font-size: 15px; margin-bottom: 8px; }
 .flag-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .flag-list li { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; color: var(--muted); }
-.flag-list .chip { flex: none; margin-top: 1px; }
+.flag-list .tag { flex: none; min-width: 84px; font-weight: 600; }
 .chart-box { position: relative; height: 170px; }
 .chart-box.volume { height: 120px; margin-top: 8px; }
 .chart-note { font-size: 13px; color: var(--muted); padding: 10px 0; }
@@ -550,7 +556,7 @@ select.field option { color: #131a2f; background: #fff; }
 .source-details[open] { margin-bottom: 14px; }
 .source-details summary:hover { color: var(--ink); }
 
-.radar-wrap { max-width: none; }
+.radar-wrap { max-width: none; margin-top: 16px; }
 .radar-box { position: relative; height: 220px; }
 .radar-wrap .chart-note { text-align: center; padding: 6px 0; }
 .chart-wrap { position: relative; height: 240px; }
@@ -604,6 +610,7 @@ select.field option { color: #131a2f; background: #fff; }
   .tabulator .tabulator-header .tabulator-col .tabulator-col-content { padding: 10px 6px; }
   .tabulator .tabulator-row .tabulator-cell { padding: 9px 6px; }
   .m-sub { display: block; }
+  .m-risk { display: inline; margin-left: 8px; font-size: 12px; font-weight: 400; }
   .cell-name .m-sub { font-size: 12px; }
   .cell-score { flex-direction: column; align-items: flex-start; gap: 0; line-height: 1.25; }
 
