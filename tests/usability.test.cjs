@@ -344,12 +344,16 @@ task('U92','個股詳情嵌入 TradingView K 線圖','美股直接嵌入並保�
   await p.locator('#drawer-close').click();await p.locator('[data-market=tw]').click();
   await p.locator('.tabulator-row:visible',{hasText:'2330'}).first().click();
   assert.equal(await p.locator('#tv-box').count(),0);
+  await p.locator('#tv-fin').scrollIntoViewIfNeeded();await p.locator('#tv-fin script').waitFor({state:'attached'});
+  assert.equal(await p.locator('#tv-fin script').evaluate(e=>JSON.parse(e.textContent).symbol),'TWSE:2330');
   assert.equal(await p.locator('#drawer-body a[href*="symbol=TWSE%3A2330"]').count(),1);
 });
 task('U93','台股榜單重建期間仍可查個股圖','沒有榜單時出現查詢框，上櫃股開啟嵌入圖表',['切到台股','輸入公司名稱','點選結果'],{},async(p)=>{
   await p.evaluate(()=>{__data.tw_latest_board=[];__data.tw_entities=[{ticker:'2330',name:'台積電',exchange:'TWSE'},{ticker:'6488',name:'環球晶',exchange:'TPEx'}];});
   await p.locator('#reload').click();await settle(p);await p.locator('[data-market=tw]').click();
   assert.match(await text(p,'#banner'),/重新累積中/);assert.equal(await p.locator('.board:visible').count(),0);
+  await p.locator('#tw-screener').scrollIntoViewIfNeeded();await p.locator('#tw-screener script').waitFor({state:'attached'});
+  assert.equal(await p.locator('#tw-screener script').evaluate(e=>JSON.parse(e.textContent).market),'taiwan');
   await p.locator('#tw-find-q').fill('環球');await p.locator('[data-t="6488"]').click();
   const c=await tvConfig(p);assert.equal(c.symbol,'TPEX:6488');assert.equal(c.timezone,'Asia/Taipei');
   await p.keyboard.press('Escape');await p.locator('[data-tab=twreport]').click();assert.equal(await p.locator('#tw-finder:visible').count(),0);

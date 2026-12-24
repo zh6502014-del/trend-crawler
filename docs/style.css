@@ -363,6 +363,9 @@ select.field option { color: #131a2f; background: #fff; }
 .flag-list .tag { flex: none; min-width: 84px; font-weight: 600; }
 .chart-box { position: relative; height: 170px; }
 .tv-box { height: 420px; }
+.tv-box.fin { height: 560px; }
+.tv-box.list { height: 620px; margin-top: 12px; }
+.tw-list-h { margin-top: 28px; }
 .tv-box .tradingview-widget-container { height: 100%; display: flex; flex-direction: column; }
 .tv-box .tradingview-widget-container__widget { flex: 1; min-height: 0; }
 .tv-box .tradingview-widget-copyright { font-size: 12px; padding-top: 4px; }

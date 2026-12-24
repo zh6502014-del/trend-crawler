@@ -985,19 +985,20 @@
   }
 
   // ── TradingView chart (official embed, display only: its numbers never enter the score or the database) ──
-  // TradingView does not allow TWSE symbols on other sites (checked 2026-12-24), so listed stocks only get a link.
+  // TradingView does not allow TWSE symbols on other sites (checked 2026-12-24), so listed stocks get a link plus the financials
+  // widget, which does work for them. Its symbol-info, profile and heatmap widgets silently show US data for Taiwan: do not use.
   const isTw = (d) => /^\d/.test(d.ticker);
   const tvSymbol = (d) => (isTw(d) ? `${d.exchange === 'TWSE' ? 'TWSE' : 'TPEX'}:${d.ticker}` : d.ticker.replace('-', '.'));
   const tvAllowed = (d) => !isTw(d) || d.exchange !== 'TWSE';
   function tvSection(d) {
     const url = `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvSymbol(d))}`;
     const link = `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">在 TradingView 開啟</a>`;
-    return tvAllowed(d)
+    const chart = tvAllowed(d)
       ? `<div class="d-section"><h3>K 線圖</h3><div id="tv-box" class="tv-box"><p class="chart-note">載入中…</p></div><p class="chart-note">TradingView 提供，延遲約 15 分鐘，只供參考，不計入分數。${link}</p></div>`
-      : `<div class="d-section"><h3>K 線圖</h3><p class="chart-note">TradingView 不開放上市股票嵌入其他網站。${link}</p></div>`;
+      : `<div class="d-section"><h3>K 線圖</h3><p class="chart-note">TradingView 不開放上市股票的走勢圖嵌入其他網站。${link}</p></div>`;
+    return chart + (isTw(d) ? '<div class="d-section"><h3>財務數據</h3><div id="tv-fin" class="tv-box fin"><p class="chart-note">載入中…</p></div><p class="chart-note">TradingView 提供，營收是季與年，不是月營收。只供參考，不計入分數。</p></div>' : '');
   }
-  function mountTv(d) {
-    const box = $('#tv-box');
+  function embedTv(box, kind, cfg) {   // loads when scrolled into view; the attribution line is required by TradingView
     if (!box) return;
     const load = () => {
       if (!box.isConnected || box.dataset.on) return;
@@ -1005,19 +1006,19 @@
       box.innerHTML = `<div class="tradingview-widget-container"><div class="tradingview-widget-container__widget"></div>
         <div class="tradingview-widget-copyright"><a href="https://www.tradingview.com/" rel="noopener nofollow" target="_blank"><span class="blue-text">在 TradingView 上追蹤所有市場</span></a></div></div>`;
       const s = document.createElement('script');
-      s.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
+      s.src = `https://s3.tradingview.com/external-embedding/embed-widget-${kind}.js`;
       s.async = true;
-      s.textContent = JSON.stringify({
-        symbol: tvSymbol(d), interval: 'D', autosize: true, locale: 'zh_TW', style: '1',
-        timezone: isTw(d) ? 'Asia/Taipei' : 'America/New_York', theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
-        hide_side_toolbar: true, allow_symbol_change: false, support_host: 'https://www.tradingview.com',
-      });
-      s.onerror = () => { box.innerHTML = '<p class="chart-note">TradingView 圖表載入失敗，可用下方連結開啟。</p>'; };
+      s.textContent = JSON.stringify({ locale: 'zh_TW', support_host: 'https://www.tradingview.com', [kind === 'advanced-chart' ? 'theme' : 'colorTheme']: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', ...cfg });
+      s.onerror = () => { box.innerHTML = '<p class="chart-note">TradingView 載入失敗，請稍後再試。</p>'; };
       box.firstElementChild.append(s);
     };
     if (!('IntersectionObserver' in window)) { load(); return; }
     const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); load(); } }, { rootMargin: '200px' });
     io.observe(box);
+  }
+  function mountTv(d) {
+    embedTv($('#tv-box'), 'advanced-chart', { symbol: tvSymbol(d), interval: 'D', autosize: true, style: '1', timezone: isTw(d) ? 'Asia/Taipei' : 'America/New_York', hide_side_toolbar: true, allow_symbol_change: false });
+    embedTv($('#tv-fin'), 'financials', { symbol: tvSymbol(d), displayMode: 'regular', isTransparent: true, width: '100%', height: '100%' });
   }
 
   // While the Taiwan board is being rebuilt there is no list to click, so offer a lookup by code or name.
@@ -1025,9 +1026,12 @@
     const host = $('#tw-finder');
     if (host.dataset.on) return;
     host.dataset.on = '1';
-    host.innerHTML = `<h2>查台股 K 線圖</h2><p class="muted">榜單重新累積期間，可以先用代號或公司名稱查個股。上櫃股直接看圖，上市股會連到 TradingView。</p>
+    host.innerHTML = `<h2>查個股</h2><p class="muted">榜單重新累積期間，可以先用代號或公司名稱查個股的走勢圖與財務數據。</p>
       <input id="tw-find-q" class="field glass" type="search" placeholder="例：6488 或 環球晶" aria-label="查台股代號或公司">
-      <div id="tw-find-list" class="find-list" role="status"></div>`;
+      <div id="tw-find-list" class="find-list" role="status"></div>
+      <h2 class="tw-list-h">台股漲跌清單</h2><p class="muted">TradingView 提供，含上市、上櫃與 ETF，延遲報價。點欄位標題可以排序，左上角可換成概要或技術指標。這不是本站的評分榜單。</p>
+      <div id="tw-screener" class="tv-box list"><p class="chart-note">載入中…</p></div>`;
+    embedTv($('#tw-screener'), 'screener', { market: 'taiwan', defaultColumn: 'performance', defaultScreen: 'most_capitalized', showToolbar: true, isTransparent: true, width: '100%', height: '100%' });
     const list = $('#tw-find-list');
     let all;
     const show = () => {
