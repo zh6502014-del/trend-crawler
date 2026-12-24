@@ -103,3 +103,18 @@ test('mobile touch regions have room for a fingertip and no gaps or overlapping 
       Math.min(a.y+a.height,b.y+b.height)<=Math.max(a.y,b.y),'touch targets must not overlap');
   }
 });
+
+test('a stored image without its metadata chunks is accepted; a changed picture is not',async()=>{
+  const read=async(f)=>new Uint8Array(await readFile(new URL('../docs/'+f,import.meta.url)));
+  const images={us:await read('richmenu.png'),tw:await read('richmenu_tw.png')};
+  const chunks=(b)=>{const out=[];for(let at=8;at<b.length;){const end=at+12+Buffer.from(b).readUInt32BE(at);out.push([String.fromCharCode(...b.subarray(at+4,at+8)),b.subarray(at,end)]);at=end;}return out;};
+  const store=(edit)=>{const f=fakeLine();return [f,async(url,opt={})=>f.fetcher(url,opt.body instanceof Uint8Array?{...opt,body:edit(opt.body)}:opt)];};
+  const meta=Buffer.from([0,0,0,1,116,69,88,116,65,0,0,0,0]); // one tEXt chunk
+  const tagged=Object.fromEntries(Object.entries(images).map(([k,b])=>[k,new Uint8Array(Buffer.concat([b.subarray(0,33),meta,b.subarray(33)]))]));
+  const [f,strip]=store((b)=>Buffer.concat([b.subarray(0,8),...chunks(b).filter(([t])=>['IHDR','PLTE','tRNS','IDAT','IEND'].includes(t)).map(([,c])=>c)]));
+  assert.equal((await syncRichMenus(strip,{...options,images:tagged})).verified,true);
+  await syncRichMenus(strip,{...options,images:tagged});
+  assert.equal(f.menus.length,2,'a rerun reuses the stored menus');
+  const [,damage]=store((b)=>{const c=Buffer.from(b);c[c.indexOf('IDAT')+200]^=1;return c;});
+  await assert.rejects(syncRichMenus(damage,{...options,images:tagged}),/image verification failed/);
+});

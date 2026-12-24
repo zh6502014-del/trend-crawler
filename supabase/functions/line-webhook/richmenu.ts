@@ -14,6 +14,24 @@ export function menuAreas(cells) {
 }
 const digest = async (bytes) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (x) => x.toString(16).padStart(2, '0')).join('');
 
+// Digest of what a PNG shows (IHDR, PLTE, tRNS, IDAT). LINE may drop metadata chunks such as content
+// credentials when it stores an image, so whole-file bytes can differ although the picture is identical.
+export async function pictureDigest(input) {
+  const b = new Uint8Array(input), sig = [137, 80, 78, 71, 13, 10, 26, 10];
+  if (!sig.every((x, i) => b[i] === x)) return digest(b);
+  const view = new DataView(b.buffer, b.byteOffset, b.byteLength), parts = [];
+  for (let at = 8; at + 12 <= b.length;) {
+    const size = view.getUint32(at), type = String.fromCharCode(...b.subarray(at + 4, at + 8));
+    if (at + 12 + size > b.length) return digest(b); // truncated file
+    if (['IHDR', 'PLTE', 'tRNS', 'IDAT'].includes(type)) parts.push(b.subarray(at + 8, at + 8 + size));
+    at += 12 + size;
+  }
+  const all = new Uint8Array(parts.reduce((n, x) => n + x.length, 0));
+  let at = 0;
+  for (const x of parts) { all.set(x, at); at += x.length; }
+  return digest(all);
+}
+
 // New images/definitions are prepared before switching. Old menus remain for rollback.
 // Content-derived names make a rerun reuse the same uploaded menus.
 export async function syncRichMenus(fetchFn, { token, owner, images }) {
@@ -46,18 +64,18 @@ export async function syncRichMenus(fetchFn, { token, owner, images }) {
     if (!(bytes instanceof Uint8Array) || !bytes.length) throw new Error('Missing menu image ' + key);
     const definition = { size: { width: MENU_W, height: MENU_H }, selected: true,
       chatBarText: `研究助理・${m.label}`, areas: menuAreas(m.cells.map((c) => c.text)).filter((a) => tabs || a.action.type !== 'richmenuswitch') };
-    const imageHash = await digest(bytes);
+    const imageHash = await digest(bytes), picture = await pictureDigest(bytes);
     const hash = await digest(new TextEncoder().encode(JSON.stringify(definition) + imageHash));
     const name = `trend-menu-${key}-${tabs ? '' : 'boot-'}${hash.slice(0, 16)}`;
     const existing = menus.find((x) => x.name === name);
     if (existing) {
       const content = await request(`richmenu/${existing.richMenuId}/content`, 'GET', undefined, true, true);
-      if (content && await digest(await content.arrayBuffer()) === imageHash) return existing.richMenuId;
+      if (content && await pictureDigest(await content.arrayBuffer()) === picture) return existing.richMenuId;
     }
     const { richMenuId } = await json('richmenu', 'POST', { ...definition, name });
     await request(`richmenu/${richMenuId}/content`, 'POST', bytes, false, true);
     const uploaded = await request(`richmenu/${richMenuId}/content`, 'GET', undefined, false, true);
-    if (await digest(await uploaded.arrayBuffer()) !== imageHash) throw new Error('Uploaded menu image verification failed');
+    if (await pictureDigest(await uploaded.arrayBuffer()) !== picture) throw new Error('Uploaded menu image verification failed');
     return richMenuId;
   };
   // First installation needs aliases before tabbed menus may reference them.
