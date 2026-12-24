@@ -33,7 +33,7 @@ test('empty note reads without deleting stored contents; search is scoped',async
   const writes=[],reads=[];
   const notes={...db,get:async(p)=>{reads.push(p);return [{ticker:'2330',note:'研究筆記'}]},send:async(...args)=>writes.push(args)};
   const out=await run(parseCommand('筆記 2330'),notes,{});
-  assert.match(out[0].text,/研究筆記/); assert.equal(writes.length,0);
+  assert.match(JSON.stringify(out[0].contents),/研究筆記/); assert.equal(writes.length,0);
   await run({cmd:'notes',q:'營收'},notes,{});
   assert.match(reads.at(-1),/user_id=eq.u1/); assert.match(reads.at(-1),/note=ilike/);
 });
@@ -97,7 +97,7 @@ test('AI default is disabled and private fields never enter public facts',async(
   delete process.env.LINE_AI_ENABLED;
   let rpc=0;
   const out=await explain({cmd:'explain',ticker:'2330'},{get:async()=>[stock],rpc:async()=>{rpc++}},{});
-  assert.match(out[0].text,/7 日變化 \+5.0/); assert.equal(rpc,0);
+  assert.match(JSON.stringify(out[0].contents),/7 日變化 \+5.0/); assert.equal(rpc,0);
   assert.ok(!JSON.stringify(publicFacts(stock)).includes('PRIVATE'));
 });
 
@@ -122,7 +122,7 @@ test('AI budget exhaustion and API errors preserve factual queries',async()=>{
   const mock={get:async(p)=>p.startsWith('tw_latest_board')?[stock]:[],rpc:async()=> 'limited',send:async(m,p,b)=>{result=b}};
   const ctx={waitUntil:(p)=>jobs.push(p),fetchFn:async()=>{api++;return new Response('',{status:429})}};
   const limited=await explain({cmd:'explain',ticker:'2330'},mock,ctx);
-  assert.match(limited[0].text,/額度已用完/);assert.equal(api,0);
+  assert.match(JSON.stringify(limited[0].contents),/額度已用完/);assert.equal(api,0);
   mock.rpc=async()=> 'claimed';
   await explain({cmd:'explain',ticker:'2330'},mock,ctx);await Promise.all(jobs);
   assert.equal(result.status,'failed');assert.equal(api,1);

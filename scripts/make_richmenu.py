@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = json.loads((ROOT / 'supabase/functions/line-webhook/menu.json').read_text())
 W, H, TAB_H = CONFIG['width'], CONFIG['height'], CONFIG['tabHeight']
-# Same palette as the bot's cards (index.ts): navy surfaces, light text, indigo accent.
+# Same palette as the bot's cards (theme.json): navy surfaces, light text, indigo accent.
 BG, SURFACE, RAISED, RULE = '#0D1220', '#141A28', '#222B40', '#2A3142'
 INK, MUTED, ACCENT = '#EEF1F8', '#A3ACBF', '#8EA5FF'
 SS = 6  # icons are drawn this many times larger, then reduced, so diagonal strokes stay smooth

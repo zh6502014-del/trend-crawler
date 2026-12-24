@@ -655,17 +655,22 @@
       const runs = independentRuns(r);
       const net = avg('excess') - ROUND_TRIP[key];
       const rnd = r.filter((x) => x.rand_pct != null);
-      return `<div class="rc-card"><h4>${hz} 個交易日後</h4>
-        <div class="rc-big ${avg('excess') >= 0 ? 'up' : 'down'}">${pct1(avg('excess'))}</div>
-        <div class="muted">平均超額報酬（對比 ${bn}）</div>
-        <ul><li><b>扣成本後超額 ${pct1(net)}</b>（假設來回 ${(ROUND_TRIP[key] * 100).toFixed(tw ? 3 : 1)}%${tw ? '，手續費無折扣' : '，粗估價差'}）</li>
-        ${rnd.length ? `<li>隨機對照：平均贏過 ${Math.round(rnd.reduce((a, x) => a + Number(x.rand_pct), 0) / rnd.length * 100)}% 的亂選組合（50% 等於沒有選股能力）</li>` : ''}
-        ${runs ? `<li>期間不重疊的榜單只有 ${runs} 份${runs < 12 ? '，<b>樣本還太少</b>' : ''}</li>` : ''}
-        <li>平均報酬 ${pct1(avg('avg_ret'))}，${bn} ${pct1(avg('spy_ret'))}</li>
-        ${r.some((x) => x.edge_board != null) ? `<li>對比整個主榜平均：${pct1(r.filter((x) => x.edge_board != null).reduce((a, x) => a + Number(x.edge_board), 0) / r.filter((x) => x.edge_board != null).length)}</li>` : ''}
-        ${r.some((x) => x.top10_ret != null) ? `<li>前 10 名平均報酬 ${pct1(r.filter((x) => x.top10_ret != null).reduce((a, x) => a + Number(x.top10_ret), 0) / r.filter((x) => x.top10_ret != null).length)}</li>` : ''}
-        <li>${r.length} 份榜單中，${Math.round(win * 100)}% 贏過 ${bn}</li>
-        <li>平均每份榜單有 ${Math.round(avg('hit_rate') * 100)}% 的股票贏過 ${bn}</li></ul></div>`;
+      const mean = (k) => { const v = r.filter((x) => x[k] != null).map((x) => Number(x[k])); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : null; };
+      const few = runs < 12;
+      const line = (label, v, strong) => `<div class="rc-line${strong ? ' strong' : ''}"><span>${label}</span><span>${v}</span></div>`;
+      return `<div class="rc-card"><h4>買進後 ${hz} 個交易日 <span class="rc-tag${few ? ' few' : ''}">${few ? '樣本太少' : runs + ' 份不重疊'}</span></h4>
+        <div class="rc-big ${net >= 0 ? 'up' : 'down'}">${pct1(net)}</div>
+        <div class="muted">扣成本後，平均${net >= 0 ? '贏' : '輸'}${bn}</div>
+        ${line('前 20 名', pct1(avg('avg_ret')), true)}
+        ${mean('board_ret') != null ? line('整個主榜', pct1(mean('board_ret'))) : ''}
+        ${line(bn, pct1(avg('spy_ret')))}
+        ${rnd.length ? line('贏過亂選', Math.round(mean('rand_pct') * 100) + '%') : ''}
+        <details><summary>更多數字</summary><ul>
+        <li>成本假設來回 ${(ROUND_TRIP[key] * 100).toFixed(tw ? 3 : 1)}%${tw ? '，手續費無折扣' : '，粗估價差'}；未扣成本為 ${pct1(avg('excess'))}</li>
+        ${rnd.length ? '<li>亂選：同一天從主榜隨機抽 20 檔，抽 1,000 次；50% 等於沒有選股能力</li>' : ''}
+        <li>${r.length} 份榜單${runs ? `，期間不重疊的只有 ${runs} 份` : ''}；其中 ${Math.round(win * 100)}% 贏過${bn}</li>
+        ${mean('top10_ret') != null ? `<li>前 10 名平均 ${pct1(mean('top10_ret'))}</li>` : ''}
+        <li>平均每份榜單有 ${Math.round(avg('hit_rate') * 100)}% 的股票贏過${bn}</li></ul></details></div>`;
     }).join('');
     const recent = rows.filter((x) => x.horizon === 20).concat(rows.filter((x) => x.horizon === 5)).slice(0, 40);
     const tr = recent.map((x) => `<tr><td>${esc(x.as_of)}</td><td>${x.horizon} 日</td><td>${pct1(Number(x.avg_ret))}</td><td>${pct1(Number(x.spy_ret))}</td><td class="${Number(x.excess) >= 0 ? 'up' : 'down'}">${pct1(Number(x.excess))}</td><td>${Math.round(Number(x.hit_rate) * 100)}%</td><td>${esc(x.best)} ${pct1(Number(x.best_ret))}<br><span class="muted">${esc(x.worst)} ${pct1(Number(x.worst_ret))}</span></td></tr>`).join('');

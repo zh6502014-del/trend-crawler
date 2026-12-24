@@ -437,6 +437,13 @@ select.field option { color: #131a2f; background: #fff; }
 .rc-card h4 { margin: 0 0 6px; font-weight: 500; color: var(--muted); }
 .rc-card ul { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
 .rc-big { font-size: 32px; font-weight: 600; }
+.rc-tag { float: right; font-size: 12px; color: var(--muted); }
+.rc-tag.few { color: var(--warn); }
+.rc-line { display: flex; justify-content: space-between; padding: 6px 0; border-top: 1px solid var(--hair); color: var(--muted); font-variant-numeric: tabular-nums; }
+.rc-big + .muted { margin-bottom: 10px; }
+.rc-line.strong { color: var(--ink, inherit); font-weight: 600; }
+.rc-card details { border-top: 1px solid var(--hair); padding-top: 8px; font-size: 13px; }
+.rc-card summary { cursor: pointer; color: var(--muted); }
 .chart-wrap { margin: 12px 0 20px; }
 
 .radar-wrap { max-width: 320px; margin: 0 auto 8px; }

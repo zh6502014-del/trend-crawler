@@ -1,38 +1,79 @@
-"""LINE digest as one Flex card: same text, buttons that are free replies, plain-text fallback."""
+"""LINE digest as one Flex card: same content, one row per stock, buttons that are free replies, plain-text fallback."""
 import json
 import os
+import re
 import sys
 
 import requests
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from crawler import digest  # noqa: E402
+from crawler import digest, line_cards  # noqa: E402
 
 TEXT = "\n".join([
     "趨勢爬蟲 2026-11-06",
     "你設的提醒：NRXS 分數>70（現在 72）",
     "自選異動：",
-    "NRXS　分數 66→74",
+    "NRXS　分數 66→74；新亮燈：內部人群買",
     "ACOG　進入主榜",
-    "新進前 20 名：AAA（第3名）、BBB（第9名）",
+    "新進前 20 名：AAA（第3名）、2345智邦（第9名）",
+    "新的 Reg CF 募資：Acme Inc、NOVA",
+    "市場溫度：台灣 VIX 21.3、VIX 17.0",
     "https://example.github.io/trend-crawler/",
 ])
 
 
+def walk(node):
+    if isinstance(node, dict):
+        yield node
+        for v in node.values():
+            yield from walk(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from walk(v)
+
+
 def texts(card):
-    return [c["text"] for c in card["contents"]["body"]["contents"] if c["type"] == "text"]
+    return [n["text"] for n in walk(card["contents"]["body"]) if n.get("type") == "text"]
 
 
-def test_card_keeps_every_line_and_drops_the_bare_url():
+def taps(card):
+    return [n["action"]["text"] for n in walk(card["contents"]["body"]) if "action" in n]
+
+
+def test_card_leads_with_a_summary_and_keeps_every_item():
     card = digest.digest_flex(TEXT, "us")
     t = texts(card)
-    assert t[0] == "趨勢爬蟲 每日摘要" and t[1] == "美股　2026-11-06"
-    assert "你設的提醒" in t and "NRXS 分數>70（現在 72）" in t
-    assert "・NRXS　分數 66→74" in t and "・ACOG　進入主榜" in t
-    assert "AAA（第3名）　BBB（第9名）" in t
-    assert not any("http" in x for x in t)
+    assert t[:3] == ["美股每日摘要", "2026-11-06", "1 則提醒成立、自選 2 檔有變化、2 檔新進前 20 名"]
+    for x in ("NRXS 分數>70", "現在 72", "分數 66→74；新亮燈：內部人群買", "進入主榜", "AAA", "第3名", "2345  智邦", "第9名", "Acme Inc", "台灣 VIX", "21.3"):
+        assert x in t, x
+    assert not any("http" in x for x in t) and all(t)
     assert card["altText"].startswith("趨勢爬蟲 2026-11-06") and len(card["altText"]) <= 400
+
+
+def test_only_stocks_can_be_tapped():
+    assert taps(digest.digest_flex(TEXT, "us")) == ["NRXS", "ACOG", "AAA", "2345"]
+
+
+def test_split_item_reads_every_form_the_digest_writes():
+    assert line_cards.split_item("2330台積電（第3名）") == ("2330  台積電", "第3名", "2330")
+    assert line_cards.split_item("BRK.B +10") == ("BRK.B", "+10", "BRK.B")
+    assert line_cards.split_item("3017奇鋐　11月年增 +45%，連6月成長") == ("3017  奇鋐", "11月年增 +45%，連6月成長", "3017")
+    assert line_cards.split_item("2330台積電") == ("2330  台積電", "", "2330")
+    assert line_cards.split_item("美元兌台幣 32.10", stocks=False) == ("美元兌台幣", "32.10", None)
+
+
+def test_single_market_drops_the_repeated_heading_and_pairs_bare_names():
+    text = "趨勢爬蟲 2026-12-23\n【台股 2026-12-23】\n前 20 名多訊號共振：2031新光鋼、5321美而快、7730暉盛-創"
+    card = digest.digest_flex(text, "tw")
+    t = texts(card)
+    assert "台股 2026-12-23" not in t and t[2] == "3 檔多訊號共振"
+    assert taps(card) == ["2031", "5321", "7730"] and "7730  暉盛-創" in t
+
+
+def test_colours_come_from_the_shared_theme():
+    used = set(re.findall(r"#[0-9a-fA-F]{6}", json.dumps(digest.digest_flex(TEXT, "us"))))
+    assert used <= set(line_cards.THEME.values())
 
 
 def test_buttons_are_bot_commands_for_the_market():
@@ -49,7 +90,7 @@ def test_buttons_are_bot_commands_for_the_market():
 def test_both_markets_get_headings():
     text = "趨勢爬蟲 2026-11-06\n【美股】\n分數大幅上升：AAA +10\n【台股 2026-11-06】\n前 20 名法人買超：2330台積電"
     t = texts(digest.digest_flex(text))
-    assert "美股" in t and "台股 2026-11-06" in t and "2330台積電" in t
+    assert "美股" in t and "台股 2026-11-06" in t and "2330  台積電" in t
 
 
 def test_card_is_deterministic_for_retries():

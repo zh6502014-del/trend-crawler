@@ -1,7 +1,7 @@
 // Run: node --test tests/line_webhook.test.mjs   (Node 22.18+ strips the .ts types natively)
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseCommand, dataAge, withQuick, run, findByName, timeoutText, stockCard, cleanQuery, suggest, MENU, helpText, dashLink, isTw, twd, MENU_TW, menuAreas, MENU_W, MENU_H, MENU_TAB_H, nextRevenueDeadline, importantDates, reportCard } from "../supabase/functions/line-webhook/index.ts";
+import { parseCommand, dataAge, withQuick, run, findByName, timeoutText, stockCard, cleanQuery, suggest, MENU, dashLink, isTw, twd, MENU_TW, menuAreas, MENU_W, MENU_H, MENU_TAB_H, nextRevenueDeadline, datesModel, datesCard, reportCard, reportModel, reportVerdict, independentRuns, ROUND_TRIP } from "../supabase/functions/line-webhook/index.ts";
 
 const at = (iso) => new Date(iso);
 
@@ -113,6 +113,7 @@ test("today/week show data age and warn when stale", async () => {
   const wk = await run({ cmd: "week" }, mkDb({ "latest_board": rows, "user_watch": [] }), {});
   assert.equal(wk[0].type, "flex");
   assert.match(allText(wk[0]), /資料截至 2020-01-02（已落後/);
+  assert.match(allText(wk[0]), /主榜 1 檔上升、0 檔下降/);
   assert.match(allText(wk[0]), /7 日漲最多\nA\n\+10\.0\n50→60/);
 });
 
@@ -201,10 +202,6 @@ test("batch add reports found and missing tickers in one write", async () => {
   assert.match(w2[0], /ticker=in\.\(NRXS,ACOG\)/);
 });
 
-test("help text stays short enough for one LINE message", () => {
-  assert.ok(helpText().length < 600);
-});
-
 test("dashboard: one-time sign-in link, with ticker and fallbacks", async () => {
   assert.deepEqual(parseCommand("儀表板"), { cmd: "dash" });
   assert.deepEqual(parseCommand("儀表板 nrxs"), { cmd: "dash", ticker: "NRXS" });
@@ -227,8 +224,8 @@ test("stock cards and tools request fresh dashboard links only when clicked", as
   let generated = 0;
   db.magicLink = async () => { generated++; return "https://u.github.io/trend/#line_token=" + 'a'.repeat(64) + '&type=email'; };
   const card = await run({ cmd: "stock", ticker: "NRXS" }, db, {});
-  assert.equal(card[0].contents.footer.contents[0].action.type, 'message');
-  assert.equal(card[0].contents.footer.contents[0].action.text, '儀表板 NRXS');
+  assert.equal(card[0].contents.contents[0].footer.contents[0].action.type, 'message');
+  assert.equal(card[0].contents.contents[0].footer.contents[0].action.text, '儀表板 NRXS');
   const more = await run({ cmd: "more" }, db, {});
   assert.equal(more[0].contents.footer.contents[0].action.text, '儀表板');
   assert.equal(generated, 0, 'viewing stocks must not invalidate a previous login link');
@@ -296,9 +293,9 @@ test("Taiwan top list, compare and unsupported features", async () => {
   const set = await run(parseCommand("提醒 2330 分數>80"), adb, {});
   assert.match(set[0].text, /已設定：2330 分數>80/); assert.equal(w[0].p, "user_alerts"); assert.equal(w[0].b[0].ticker, "2330");
   const menu = await run(parseCommand("提醒 2330"), mkDb({ "tw_latest_board?ticker=eq.2330": [twRow] }), {});
-  assert.match(menu[0].text, /台股主榜第 3 名/); assert.ok(menu[0].quickReply.items.every((i) => parseCommand(i.action.text).cmd === "alert"));
+  assert.match(allText(menu[0]), /目前 72\.5 分，台股主榜第 3 名/); assert.ok(menu[0].quickReply.items.every((i) => parseCommand(i.action.text).cmd === "alert"));
   const flows = await run(parseCommand("大戶 2330"), mkDb({ "tw_latest_board?ticker=eq.2330": [{ ...twRow, inst_5d: 0.04, inst_20d: 0.08, foreign_20d: 0.06, trust_20d: 0.01, pledge_ratio: 0.35 }] }), {});
-  assert.match(flows[0].text, /三大法人　5 日 \+4\.0%　20 日 \+8\.0%/); assert.match(flows[0].text, /董監設質 35%（偏高）/);
+  assert.match(allText(flows[0]), /法人近 20 日買超\n三大法人 5 日\n\+4\.0%\n三大法人 20 日\n\+8\.0%/); assert.match(allText(flows[0]), /董監設質\n35%（偏高）/);
   const list = await run(parseCommand("台股法人"), mkDb({ "tw_latest_board?board=eq.tw_main&inst_20d": [{ ...twRow, inst_20d: 0.08, foreign_20d: 0.06, trust_20d: 0.01 }] }), {});
   assert.match(JSON.stringify(list[0]), /三大法人 20 日買超/);
   const card = await run(parseCommand("2330"), mkDb({ "tw_latest_board?ticker=eq.2330": [{ ...twRow, inst_20d: -0.02, pledge_ratio: 0.1, flags: ["inst_buy", "high_pledge"] }], "user_watch": [] }), {});
@@ -320,6 +317,7 @@ test("Taiwan today/week/report use the tw tables and the market's own date rule"
   const today = await run(parseCommand("台股今日"), db, {});
   assert.equal(today[0].type, "flex");
   assert.match(allText(today[0]), /^台股今日變化\n資料截至 2026-10-16/);
+  assert.match(allText(today[0]), /沒有明顯變化/);
   const week = await run(parseCommand("台股週報"), db, {});
   assert.match(allText(week[0]), /台股週報/);
   const rep = await run(parseCommand("台股成績單"), db, {});
@@ -377,38 +375,15 @@ test("stock card shows the drivers line only when given", () => {
   assert.equal(has(stockCard(s, null, "", {})), false);
 });
 
-test("report summary: buckets with sample sizes and honest caveats", async () => {
-  const { reportSummary } = await import("../supabase/functions/line-webhook/index.ts");
-  const mk = (as_of, horizon, avg, spy) => ({ as_of, horizon, avg_ret: avg, spy_ret: spy, excess: avg - spy, hit_rate: 0.6 });
-  const rows = [mk("2026-10-01", 20, 0.05, 0.04), mk("2026-10-02", 20, 0.03, 0.04), mk("2026-10-01", 5, 0.01, 0.0)];
-  const b = (as_of, bucket, n, avg, bench) => ({ as_of, horizon: 20, bucket, n, avg_ret: avg, bench_ret: bench, hit_rate: 0.5 });
-  const buckets = [b("2026-10-01", "80+", 10, 0.06, 0.04), b("2026-10-02", "80+", 10, 0.02, 0.04), b("2026-10-01", "60-69", 40, 0.04, 0.04)];
-  const text = reportSummary(rows, buckets, "大盤", "台股");
-  assert.match(text, /^台股成績單：分數級距/);
-  assert.match(text, /【20 日後】樣本 2 個榜單日（樣本短）/);
-  assert.match(text, /前 20 名　平均 \+4%　大盤 \+4%/);
-  assert.match(text, /分數 80\+　平均 \+4%　超額 0%　勝率 50%　2 日 20 筆（太少）/);   // weighted by n, fewer than 30 rows
-  assert.match(text, /分數 60-69　平均 \+4%.*1 日 40 筆/);
-  assert.ok(!/60-69.*（太少）/.test(text));
-  assert.match(text, /【5 日後】樣本 1 個榜單日（樣本短）/);
-  assert.match(text, /20 日後：大盤同期平均 \+4%，這段期間行情偏多/);                   // |bench| >= 3% over 20 days
-  assert.match(text, /獨立樣本比「筆數」少很多/);
-  assert.equal(reportSummary([], [], "SPY", ""), "成績單還沒有資料，要累積 5 個交易日以上。");
-  const quiet = reportSummary([mk("2026-10-01", 20, 0.01, 0.0)], [], "SPY");
-  assert.ok(!/偏多|偏空/.test(quiet));
-});
-
-test("report: after-cost excess, random control and non-overlapping lists", async () => {
-  const { reportSummary, reportModel, reportCard, independentRuns, ROUND_TRIP } = await import("../supabase/functions/line-webhook/index.ts");
+test("report: after-cost excess, random control and non-overlapping lists", () => {
   const mk = (as_of, exit_day, rand_pct) => ({ as_of, exit_day, horizon: 5, avg_ret: 0.02, spy_ret: 0.01, excess: 0.01, hit_rate: 0.6, rand_pct });
   const rows = [mk("2026-10-08", "2026-10-15", 0.8), mk("2026-10-01", "2026-10-08", 0.6), mk("2026-10-02", "2026-10-09", null)];
   assert.equal(independentRuns(rows), 2);
   assert.equal(independentRuns([{ as_of: "2026-10-01" }]), 0);
   assert.ok(Math.abs(reportModel(rows, [], ROUND_TRIP.tw).horizons[0].top.net - 0.00415) < 1e-9);
-  assert.match(reportSummary(rows, [], "大盤", "台股"), /扣成本後超額 \+0\.4%・贏過 70% 亂選組合・不重疊榜單 2 份/);
-  assert.match(reportSummary(rows, [], "SPY"), /扣成本後超額 \+0\.8%/);
-  assert.match(allText(reportCard(rows, [], "大盤", "台股")), /來回 0\.585%/);
-  assert.ok(!/亂選組合・|贏過/.test(reportSummary([mk("2026-10-02", "2026-10-09", null)], [], "SPY").split("提醒：")[0]));
+  assert.match(allText(reportCard(rows, [], "大盤", "台股")), /\+0\.4%\n扣成本後，平均贏大盤[\s\S]*贏過亂選\n70%[\s\S]*來回成本 0\.585%/);
+  assert.match(allText(reportCard(rows, [], "SPY")), /\+0\.8%\n扣成本後，平均贏SPY/);
+  assert.ok(!/亂選/.test(allText(reportCard([mk("2026-10-02", "2026-10-09", null)], [], "SPY"))));
 });
 
 test("report command reads the bucket table for the right market", async () => {
@@ -419,7 +394,7 @@ test("report command reads the bucket table for the right market", async () => {
   const out = await run(parseCommand("台股成績單"), db, {});
   assert.equal(out[0].type, "flex");
   assert.match(allText(out[0]), /^台股成績單\n/);
-  assert.match(allText(out[0]), /20 日後/);
+  assert.match(allText(out[0]), /買進後 20 個交易日/);
   assert.ok(asked.some((p) => p.startsWith("score_bucket_card?market=eq.tw")));
   assert.ok(!asked.some((p) => p.startsWith("report_card?")));
 });
@@ -431,20 +406,19 @@ test("important dates: command, Taipei date, overdue/soon buckets, revenue deadl
   assert.equal(nextRevenueDeadline("2026-12-28"), "2027-01-10");
   assert.equal(nextRevenueDeadline("2026-12-10"), "2026-12-10");
   const now = Date.parse("2026-11-28T10:00:00Z"); // 18:00 in Taipei, still 11-28
-  const text = importantDates([
+  const cards = [
     { ticker: "NRXS", review_on: "2026-11-25", status: "watching", next_step: "看財報" },
     { ticker: "2330", review_on: "2026-12-02", status: "researching", next_step: "" },
     { ticker: "AAPL", review_on: "2027-03-01", status: "watching" },
     { ticker: "ZZZ", review_on: "2026-11-30", status: "rejected" },
-  ], now);
-  assert.match(text, /台北時間 2026-11-28/);
-  assert.match(text, /下一個期限 2026-12-10（12 天後）/);
-  assert.match(text, /已逾期複查\nNRXS　2026-11-25（已逾期 3 天）　下一步：看財報/);
-  assert.match(text, /7 天內要複查\n2330　2026-12-02（4 天後）/);
+  ];
+  assert.equal(datesModel(cards, now).today, "2026-11-28");
+  const text = allText(datesCard(cards, now));
+  assert.match(text, /2 張研究卡該複查了/);
+  assert.match(text, /2026-12-10\n12 天後/);
+  assert.match(text, /已逾期複查\nNRXS\n下一步：看財報\n已逾期 3 天\n2026-11-25/);
+  assert.match(text, /7 天內要複查\n2330\n4 天後\n2026-12-02/);
   assert.doesNotMatch(text, /AAPL|ZZZ/);
-  assert.match(text, /美股財報日沒有免費/);
-  const empty = importantDates([], now);
-  assert.match(empty, /還沒有設複查日/);
   const tomorrowTpe = new Date(Date.now() + 8 * 3600000 + 86400000).toISOString().slice(0, 10); // run() reads the real clock
   const out = await run({ cmd: "dates" }, mkDb({ "research_cards": [{ ticker: "NRXS", review_on: tomorrowTpe, status: "watching", next_step: "" }] }), {});
   assert.equal(out[0].type, "flex");
@@ -465,7 +439,7 @@ test("notification switches: parse, show state, write only the chosen market's c
   const shown = await run({ cmd: "notify" }, db, {});
   assert.equal(shown[0].type, "flex");
   assert.match(allText(shown[0]), /美股\n● 開啟\n台股\n● 關閉/);
-  assert.match(allText(shown[0]), /沒有另外設安靜時段/);
+  assert.match(allText(shown[0]), /每天最多 1 則/);
   assert.deepEqual(shown[0].contents.footer.contents.map((b) => b.action.text), ["關閉美股通知", "開啟台股通知"]);
   const writes = []; const wdb = mkDb({}); wdb.send = async (m, p, b, pref) => writes.push({ m, p, b, pref });
   const set = await run({ cmd: "setnotify", tw: true, on: false }, wdb, { eventTime: "2026-11-28T00:00:00Z" });
@@ -476,19 +450,26 @@ test("notification switches: parse, show state, write only the chosen market's c
 });
 
 
-test("report card: aligned columns, signed colours, caveats for short samples and a one-sided market", () => {
-  const rows = [{ as_of: "2026-10-01", horizon: 20, avg_ret: 0.05, spy_ret: 0.04, excess: 0.01, hit_rate: 0.5 }];
-  const buckets = [{ as_of: "2026-10-01", horizon: 20, bucket: "80+", n: 4, avg_ret: 0.06, bench_ret: 0.04, hit_rate: 0.75 },
-                   { as_of: "2026-10-01", horizon: 20, bucket: "<60", n: 40, avg_ret: 0.01, bench_ret: 0.04, hit_rate: 0.3 }];
-  const card = reportCard(rows, buckets, "SPY", "");
+test("report card: verdict first, three plain numbers per period, buckets only when they say something", async () => {
+  const mk = (as_of, exit_day, horizon, avg, spy) => ({ as_of, exit_day, horizon, avg_ret: avg, spy_ret: spy, excess: avg - spy, board_ret: -0.015, hit_rate: 0.5, rand_pct: 0.64 });
+  const rows = [mk("2026-10-20", "2026-10-27", 5, -0.0075, -0.0194), mk("2026-10-27", "2026-11-03", 5, -0.0075, -0.0194), mk("2026-10-16", "2026-11-13", 20, -0.0554, -0.0779)];
+  const one = (h) => ({ as_of: "2026-10-20", horizon: h, bucket: "<60", n: 150, avg_ret: -0.015, bench_ret: -0.019, hit_rate: 0.48 });
+  const card = reportCard(rows, [one(5), one(20)], "大盤", "台股");
+  assert.equal(card.contents.type, "carousel");
+  assert.equal(card.contents.contents.length, 2, "a single bucket is just the whole board: no bucket page");
   const t = allText(card);
-  assert.match(t, /^成績單\n主榜分數級距，每日收盤價，基準 SPY\n20 日後\n1 個榜單日・樣本短/);
-  assert.match(t, /前 20 名\n\+5%\n\+1%\n50%/);
-  assert.match(t, /分數 <60\n\+1%\n-3%\n30%\n40/);
-  assert.match(t, /20 日後：SPY同期平均 \+4%，這段期間行情偏多/);
-  const json = JSON.stringify(card);
-  assert.ok(json.includes('"color":"#ee6a7b"') && json.includes('"color":"#2fbf8f"'), "negative excess is red, positive green");
-  assert.ok(json.includes('"color":"#f2b44a"'), "a bucket with fewer than 30 rows is flagged");
+  assert.match(t, /^台股成績單\n主榜前 20 名 · 榜單日 10\/16–10\/27\n前 20 名目前跌得比大盤少，但樣本太少，還不能當結論\n買進後 5 個交易日\n樣本太少\n\+0\.6%\n扣成本後，平均贏大盤\n前 20 名\n-0\.8%\n整個主榜\n-1\.5%\n大盤\n-1\.9%\n贏過亂選\n64%/);
+  assert.match(t, /期間不重疊的只有 2 份/);
+  assert.match(t, /20 日：大盤平均 -7\.8%，行情偏空/);
+  assert.ok(!/<60/.test(t));
+  const two = reportCard(rows, [one(5), { ...one(5), bucket: "80+", n: 4, avg_ret: 0.01 }], "SPY", "");
+  assert.equal(two.contents.contents.length, 3);
+  assert.match(allText(two), /80\+ 分\n\+2\.9%\n4 筆/);
+  assert.ok(JSON.stringify(two).includes('"color":"#f2b44a"'));
+  const H = (h, runs, net, avg) => ({ h, runs, top: { net, avg } });
+  assert.equal(reportVerdict([H(5, 20, 0.01, 0.02)], "SPY"), "前 20 名目前贏過SPY");
+  assert.equal(reportVerdict([H(5, 20, -0.01, 0.02)], "SPY"), "前 20 名目前沒有贏過SPY");
+  assert.match(reportVerdict([H(5, 9, -0.01, 0.02), H(20, 2, 0.01, 0.02)], "SPY"), /結果相反.*樣本太少/);
   assert.equal(reportCard([], [], "SPY", "台股").text, "台股成績單還沒有資料，要累積 5 個交易日以上。");
 });
 
@@ -524,7 +505,7 @@ test("market-sentiment alerts: aliases, set, menu, list and delete never touch t
   assert.match(tw[0].text, /台灣 VIX 讀數>25/); assert.match(tw[0].text, /台股/);
 
   const menu = await run({ cmd: "alertmenu", ticker: "^VIX" }, mkDb({ "macro_series": [{ as_of: "2026-12-14", value: 17.25 }] }), {});
-  assert.match(menu[0].text, /VIX 最新讀數 17\.3/);
+  assert.match(allText(menu[0]), /^VIX 提醒\n目前 17\.3（2026-12-14）/);
   assert.ok(menu[0].quickReply.items.every((i) => parseCommand(i.action.text).cmd === "alert"), "every button must parse");
   const none = await run({ cmd: "alertmenu", ticker: "^FNG" }, mkDb({}), {});
   assert.ok(none[0].quickReply.items.every((i) => parseCommand(i.action.text).cmd === "alert"));
@@ -538,7 +519,7 @@ test("market-sentiment alerts: aliases, set, menu, list and delete never touch t
 });
 
 // ── 市場溫度指令（2026-12-15）──
-import { temperatureText, moreCard } from "../supabase/functions/line-webhook/index.ts";
+import { moreCard } from "../supabase/functions/line-webhook/index.ts";
 
 test("市場溫度: parse, aliases and the 'did you mean' list", () => {
   for (const w of ["市場溫度", "市場情緒", "恐慌指數", "溫度"]) assert.equal(parseCommand(w).cmd, "temp", w);
@@ -556,14 +537,15 @@ test("市場溫度: readings, change, FNG label, stale flag, and attribution", (
     usdtwd: [{ as_of: "2026-11-20", value: 32.12 }],
     gold_usd: [],
   };
-  const t = temperatureText(rows, new Date("2026-12-15T10:00:00Z"));
-  assert.match(t, /VIX 31\.2　12-11　較前一筆 \+1\.2/);
-  assert.match(t, /台灣 VIX 22\.5　12-15\n/, "no change text when unchanged");
-  assert.match(t, /加密貨幣恐慌貪婪 54（中立）/);
-  assert.match(t, /美元兌台幣 32\.12　11-20　資料較舊/);
+  const t = allText(temperatureCard(rows, new Date("2026-12-15T10:00:00Z")));
+  assert.match(t, /VIX 上升，台灣 VIX 持平，加密貨幣情緒中立/);
+  assert.match(t, /\nVIX\n12-11\n31\.2\n▲ 1\.2/);
+  assert.match(t, /台灣 VIX\n12-15\n22\.5\n持平/);
+  assert.match(t, /加密貨幣恐慌貪婪\n12-15\n54 中立/);
+  assert.match(t, /美元兌台幣\n11-20 · 資料較舊\n32\.12/);
   assert.ok(!t.includes("國際金價"), "series without data are skipped");
   assert.match(t, /alternative\.me/);
-  assert.match(temperatureText({}), /還沒有市場情緒資料/);
+  assert.match(temperatureCard({}).text, /還沒有市場情緒資料/);
 });
 
 test("市場溫度: run() reads each series and offers the alert buttons", async () => {
@@ -578,9 +560,8 @@ test("市場溫度: run() reads each series and offers the alert buttons", async
   assert.match(failing[0].text, /還沒有市場情緒資料/);
 });
 
-test("更多功能 card has the 市場溫度 button and helpText lists it", () => {
+test("更多功能 card has the 市場溫度 button", () => {
   assert.ok(JSON.stringify(moreCard("https://x", false, false)).includes('"text":"市場溫度"'));
-  assert.match(helpText(), /市場溫度/);
 });
 
 import { resolveInput } from "../supabase/functions/line-webhook/assistant.ts";

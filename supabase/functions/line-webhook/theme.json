@@ -1,0 +1,6 @@
+{
+  "bg": "#141a28", "panel": "#222b40", "track": "#2a3142",
+  "ink": "#eef1f8", "body": "#c3cadb", "muted": "#8a93a6",
+  "accent": "#8ea5ff", "button": "#4f6cf0", "spark": "#3a4258",
+  "up": "#2fbf8f", "down": "#ee6a7b", "warn": "#f2b44a", "validated": "#6f86f2"
+}
