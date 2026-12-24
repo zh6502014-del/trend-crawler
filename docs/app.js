@@ -996,7 +996,7 @@
     const chart = tvAllowed(d)
       ? `<div class="d-section"><h3>K 線圖</h3><div id="tv-box" class="tv-box"><p class="chart-note">載入中…</p></div><p class="chart-note">TradingView 提供，延遲約 15 分鐘，只供參考，不計入分數。${link}</p></div>`
       : `<div class="d-section"><h3>K 線圖</h3><p class="chart-note">TradingView 不開放上市股票的走勢圖嵌入其他網站。${link}</p></div>`;
-    return chart + (isTw(d) ? '<div class="d-section"><h3>財務數據</h3><div id="tv-fin" class="tv-box fin"><p class="chart-note">載入中…</p></div><p class="chart-note">TradingView 提供，營收是季與年，不是月營收。只供參考，不計入分數。</p></div>' : '');
+    return chart + (isTw(d) ? '<div class="d-section"><h3>財務數據</h3><div id="tv-fin" class="tv-box fin"><p class="chart-note">載入中…</p></div><p class="chart-note">TradingView 提供，營收是近 12 個月合計，不是月營收。只供參考，不計入分數。</p></div>' : '');
   }
   function embedTv(box, kind, cfg) {   // loads when scrolled into view; the attribution line is required by TradingView
     if (!box) return;
@@ -1018,7 +1018,7 @@
   }
   function mountTv(d) {
     embedTv($('#tv-box'), 'advanced-chart', { symbol: tvSymbol(d), interval: 'D', autosize: true, style: '1', timezone: isTw(d) ? 'Asia/Taipei' : 'America/New_York', hide_side_toolbar: true, allow_symbol_change: false });
-    embedTv($('#tv-fin'), 'financials', { symbol: tvSymbol(d), displayMode: 'regular', isTransparent: true, width: '100%', height: '100%' });
+    embedTv($('#tv-fin'), 'financials', { symbol: tvSymbol(d), displayMode: 'regular', isTransparent: false, width: '100%', height: '100%' });
   }
 
   // While the Taiwan board is being rebuilt there is no list to click, so offer a lookup by code or name.
@@ -1031,7 +1031,7 @@
       <div id="tw-find-list" class="find-list" role="status"></div>
       <h2 class="tw-list-h">台股漲跌清單</h2><p class="muted">TradingView 提供，含上市、上櫃與 ETF，延遲報價。點欄位標題可以排序，左上角可換成概要或技術指標。這不是本站的評分榜單。</p>
       <div id="tw-screener" class="tv-box list"><p class="chart-note">載入中…</p></div>`;
-    embedTv($('#tw-screener'), 'screener', { market: 'taiwan', defaultColumn: 'performance', defaultScreen: 'most_capitalized', showToolbar: true, isTransparent: true, width: '100%', height: '100%' });
+    embedTv($('#tw-screener'), 'screener', { market: 'taiwan', defaultColumn: 'performance', defaultScreen: 'most_capitalized', showToolbar: true, isTransparent: false, width: '100%', height: '100%' });
     const list = $('#tw-find-list');
     let all;
     const show = () => {
