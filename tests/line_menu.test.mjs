@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { syncRichMenus, MENU, MENU_TW, menuAreas, MENU_W, MENU_H } from '../supabase/functions/line-webhook/richmenu.ts';
+import { deflateSync } from 'node:zlib';
+import { decodePng, syncRichMenus, MENU, MENU_TW, menuAreas, MENU_W, MENU_H } from '../supabase/functions/line-webhook/richmenu.ts';
 import { parseCommand, run } from '../supabase/functions/line-webhook/index.ts';
 import { resolveInput } from '../supabase/functions/line-webhook/assistant.ts';
 
@@ -104,17 +105,28 @@ test('mobile touch regions have room for a fingertip and no gaps or overlapping 
   }
 });
 
-test('a stored image without its metadata chunks is accepted; a changed picture is not',async()=>{
+// An unfiltered, differently compressed RGBA copy of a PNG: other bytes, same picture (or one changed pixel).
+async function reencode(bytes, change = 0) {
+  const { width, height, rgb } = await decodePng(bytes);
+  const raw = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i += 3) {
+    const at = y * (width * 4 + 1) + 1 + x * 4;
+    raw[at] = rgb[i]; raw[at + 1] = rgb[i + 1]; raw[at + 2] = rgb[i + 2]; raw[at + 3] = 255;
+  }
+  raw[1] ^= change;
+  const chunk = (type, data) => { const head = Buffer.alloc(8); head.writeUInt32BE(data.length); head.write(type, 4); return Buffer.concat([head, data, Buffer.alloc(4)]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(width); ihdr.writeUInt32BE(height, 4); ihdr[8] = 8; ihdr[9] = 6;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw, { level: 1 })), chunk('IEND', Buffer.alloc(0))]);
+}
+
+test('a re-encoded copy of the same picture is accepted; one changed pixel is reported',async()=>{
   const read=async(f)=>new Uint8Array(await readFile(new URL('../docs/'+f,import.meta.url)));
   const images={us:await read('richmenu.png'),tw:await read('richmenu_tw.png')};
-  const chunks=(b)=>{const out=[];for(let at=8;at<b.length;){const end=at+12+Buffer.from(b).readUInt32BE(at);out.push([String.fromCharCode(...b.subarray(at+4,at+8)),b.subarray(at,end)]);at=end;}return out;};
-  const store=(edit)=>{const f=fakeLine();return [f,async(url,opt={})=>f.fetcher(url,opt.body instanceof Uint8Array?{...opt,body:edit(opt.body)}:opt)];};
-  const meta=Buffer.from([0,0,0,1,116,69,88,116,65,0,0,0,0]); // one tEXt chunk
-  const tagged=Object.fromEntries(Object.entries(images).map(([k,b])=>[k,new Uint8Array(Buffer.concat([b.subarray(0,33),meta,b.subarray(33)]))]));
-  const [f,strip]=store((b)=>Buffer.concat([b.subarray(0,8),...chunks(b).filter(([t])=>['IHDR','PLTE','tRNS','IDAT','IEND'].includes(t)).map(([,c])=>c)]));
-  assert.equal((await syncRichMenus(strip,{...options,images:tagged})).verified,true);
-  await syncRichMenus(strip,{...options,images:tagged});
+  const store=(change)=>{const f=fakeLine();return [f,async(url,opt={})=>f.fetcher(url,opt.body instanceof Uint8Array?{...opt,body:await reencode(opt.body,change)}:opt)];};
+  const [f,same]=store(0);
+  assert.equal((await syncRichMenus(same,{...options,images})).verified,true);
+  await syncRichMenus(same,{...options,images});
   assert.equal(f.menus.length,2,'a rerun reuses the stored menus');
-  const [,damage]=store((b)=>{const c=Buffer.from(b);c[c.indexOf('IDAT')+200]^=1;return c;});
-  await assert.rejects(syncRichMenus(damage,{...options,images:tagged}),/image verification failed/);
+  const [,changed]=store(1);
+  await assert.rejects(syncRichMenus(changed,{...options,images}),/verification failed: 1 of \d+ samples differ, by up to 1;/);
 });

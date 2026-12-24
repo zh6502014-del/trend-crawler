@@ -14,22 +14,60 @@ export function menuAreas(cells) {
 }
 const digest = async (bytes) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (x) => x.toString(16).padStart(2, '0')).join('');
 
-// Digest of what a PNG shows (IHDR, PLTE, tRNS, IDAT). LINE may drop metadata chunks such as content
-// credentials when it stores an image, so whole-file bytes can differ although the picture is identical.
-export async function pictureDigest(input) {
+// LINE may store a re-encoded copy of an uploaded PNG (seen with images that carry content credentials), so the
+// bytes can differ although the picture is identical. Verification therefore compares decoded pixels.
+export async function decodePng(input) {
   const b = new Uint8Array(input), sig = [137, 80, 78, 71, 13, 10, 26, 10];
-  if (!sig.every((x, i) => b[i] === x)) return digest(b);
-  const view = new DataView(b.buffer, b.byteOffset, b.byteLength), parts = [];
+  if (!sig.every((x, i) => b[i] === x)) return null;
+  const view = new DataView(b.buffer, b.byteOffset, b.byteLength), idat = [];
+  let width = 0, height = 0, type = -1, plain = false, palette = null;
   for (let at = 8; at + 12 <= b.length;) {
-    const size = view.getUint32(at), type = String.fromCharCode(...b.subarray(at + 4, at + 8));
-    if (at + 12 + size > b.length) return digest(b); // truncated file
-    if (['IHDR', 'PLTE', 'tRNS', 'IDAT'].includes(type)) parts.push(b.subarray(at + 8, at + 8 + size));
+    const size = view.getUint32(at), name = String.fromCharCode(...b.subarray(at + 4, at + 8)), data = b.subarray(at + 8, at + 8 + size);
+    if (data.length !== size) return null;
+    if (name === 'IHDR') { width = view.getUint32(at + 8); height = view.getUint32(at + 12); type = data[9]; plain = data[8] === 8 && data[12] === 0; }
+    if (name === 'PLTE') palette = data;
+    if (name === 'IDAT') idat.push(data);
     at += 12 + size;
   }
-  const all = new Uint8Array(parts.reduce((n, x) => n + x.length, 0));
-  let at = 0;
-  for (const x of parts) { all.set(x, at); at += x.length; }
-  return digest(all);
+  const channels = { 0: 1, 2: 3, 3: 1, 6: 4 }[type];
+  if (!plain || !channels || (type === 3 && !palette)) return null;
+  let raw;
+  try { raw = new Uint8Array(await new Response(new Blob(idat).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()); }
+  catch { return null; }
+  const stride = width * channels, rgb = new Uint8Array(width * height * 3);
+  if (raw.length !== (stride + 1) * height) return null;
+  let above = new Uint8Array(stride);
+  for (let y = 0, out = 0; y < height; y++) {
+    const start = y * (stride + 1), filter = raw[start], line = raw.subarray(start + 1, start + 1 + stride);
+    for (let x = 0; x < stride; x++) {
+      const left = x >= channels ? line[x - channels] : 0, up = above[x], corner = x >= channels ? above[x - channels] : 0;
+      let add = 0;
+      if (filter === 1) add = left;
+      else if (filter === 2) add = up;
+      else if (filter === 3) add = (left + up) >> 1;
+      else if (filter === 4) {
+        const p = left + up - corner, a = Math.abs(p - left), u = Math.abs(p - up), c = Math.abs(p - corner);
+        add = a <= u && a <= c ? left : u <= c ? up : corner;
+      }
+      line[x] = (line[x] + add) & 255;
+    }
+    for (let x = 0; x < stride; x += channels) for (let k = 0; k < 3; k++)
+      rgb[out++] = type === 3 ? palette[line[x] * 3 + k] : type === 0 ? line[x] : line[x + k];
+    above = line;
+  }
+  return { width, height, rgb };
+}
+// '' when both files show the same picture, otherwise a short description of the difference.
+export async function pictureDifference(sent, stored) {
+  const x = new Uint8Array(sent), y = new Uint8Array(stored);
+  if (await digest(x) === await digest(y)) return '';
+  const sizes = `${x.length} bytes sent, ${y.length} stored, starts ${Array.from(y.subarray(0, 4), (v) => v.toString(16).padStart(2, '0')).join('')}`;
+  const [a, b] = [await decodePng(x), await decodePng(y)];
+  if (!a || !b) return `not comparable; ${sizes}`;
+  if (a.width !== b.width || a.height !== b.height) return `${b.width}x${b.height} instead of ${a.width}x${a.height}; ${sizes}`;
+  let count = 0, most = 0;
+  for (let i = 0; i < a.rgb.length; i++) { const d = Math.abs(a.rgb[i] - b.rgb[i]); if (d) { count++; if (d > most) most = d; } }
+  return count ? `${count} of ${a.rgb.length} samples differ, by up to ${most}; ${sizes}` : '';
 }
 
 // New images/definitions are prepared before switching. Old menus remain for rollback.
@@ -64,18 +102,19 @@ export async function syncRichMenus(fetchFn, { token, owner, images }) {
     if (!(bytes instanceof Uint8Array) || !bytes.length) throw new Error('Missing menu image ' + key);
     const definition = { size: { width: MENU_W, height: MENU_H }, selected: true,
       chatBarText: `研究助理・${m.label}`, areas: menuAreas(m.cells.map((c) => c.text)).filter((a) => tabs || a.action.type !== 'richmenuswitch') };
-    const imageHash = await digest(bytes), picture = await pictureDigest(bytes);
+    const imageHash = await digest(bytes);
     const hash = await digest(new TextEncoder().encode(JSON.stringify(definition) + imageHash));
     const name = `trend-menu-${key}-${tabs ? '' : 'boot-'}${hash.slice(0, 16)}`;
     const existing = menus.find((x) => x.name === name);
     if (existing) {
       const content = await request(`richmenu/${existing.richMenuId}/content`, 'GET', undefined, true, true);
-      if (content && await pictureDigest(await content.arrayBuffer()) === picture) return existing.richMenuId;
+      if (content && !await pictureDifference(bytes, await content.arrayBuffer())) return existing.richMenuId;
     }
     const { richMenuId } = await json('richmenu', 'POST', { ...definition, name });
     await request(`richmenu/${richMenuId}/content`, 'POST', bytes, false, true);
     const uploaded = await request(`richmenu/${richMenuId}/content`, 'GET', undefined, false, true);
-    if (await pictureDigest(await uploaded.arrayBuffer()) !== picture) throw new Error('Uploaded menu image verification failed');
+    const difference = await pictureDifference(bytes, await uploaded.arrayBuffer());
+    if (difference) throw new Error('Uploaded menu image verification failed: ' + difference);
     return richMenuId;
   };
   // First installation needs aliases before tabbed menus may reference them.
