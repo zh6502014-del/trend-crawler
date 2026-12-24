@@ -67,6 +67,7 @@ revoke all on function public.dispatch_workflow(text, jsonb) from anon, authenti
 
 -- cron.schedule with an existing job name replaces that job, so re-running this file is safe.
 -- workflow_dispatch inputs are sent as strings; GitHub reads "true" as a boolean input.
+-- Superseded by 20261225_tw_cron_morning.sql (09:15 Taipei, Tue-Sat).
 select cron.schedule('dispatch-tw-crawl', '45 7 * * 1-5',
   $job$select public.dispatch_workflow('tw-crawl.yml', '{"from_cron": "true"}'::jsonb)$job$);
 select cron.schedule('dispatch-us-crawl', '35 21 * * 1-5',
