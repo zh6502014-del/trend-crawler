@@ -1,21 +1,17 @@
 """Actual monthly revenue history. Amounts are thousands of TWD.
 
-MOPS archives contain this month's revenue and the same month last year. Cache
-each exchange separately; a failed/empty response is never cached as zero.
-fetched_at is observation time, NOT historical publication time. These archives
-may contain revisions and must not be used as point-in-time backtest evidence.
+The open-data feeds (t187ap05_L / mopsfin_t187ap05_O) only hold the latest month, so every run adds what it sees to
+tw_revenue_months. Months before 2026-12 were stored earlier; the MOPS website is no longer fetched.
+fetched_at is observation time, NOT historical publication time, and stored months may since have been revised:
+do not use them as point-in-time backtest evidence.
 """
 from __future__ import annotations
 
 import datetime as dt
 import math
 import re
-import time
 
 import pandas as pd
-import requests
-
-from .backtest import MOPS, parse_mops_month
 
 MONTHS = 18
 METRICS = ("rev_3m_yoy", "rev_prev_3m_yoy", "rev_accel", "revenue_months", "revenue_streak_months",
@@ -42,59 +38,33 @@ def valid_pair(value):
             and all(isinstance(v, (int, float)) and math.isfinite(v) and v >= 0 for v in value))
 
 
-def fetch_month(day, exchange, session=None):
-    url = MOPS.format(k="sii" if exchange == "TWSE" else "otc", y=day.year - 1911, m=day.month)
-    response = (session or requests).get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=45)
-    response.raise_for_status()
-    rows = parse_mops_month(response.content.decode("big5hkscs", "replace"))
-    rows = {k: list(v) for k, v in rows.items() if valid_pair(v)}
-    if not rows:
-        raise ValueError(f"No usable revenue rows: {exchange} {day}")
-    return rows
-
-
-def load_history(store, revdf, today=None, session=None):
+def load_history(store, revdf, today=None):
+    """Stored months, with this run's feed merged in and saved."""
     today = today or dt.date.today()
     latest = shift(today.replace(day=1), -1)
-    dates = [shift(latest, -n) for n in range(MONTHS)]
-    cached = store.select("tw_revenue_months", {"select": "*", "ym": f"gte.{dates[-1].isoformat()}"})
-    have = {(r["exchange"], str(r["ym"])[:10]): r for r in cached}
-    history, failed, fetched = {}, [], 0
-    for day in dates:
-        for exchange in ("TWSE", "TPEx"):
-            key = (exchange, day.isoformat())
-            row = have.get(key)
-            # Refresh recent months weekly, older months quarterly to pick up revisions.
-            ttl = 7 if day >= shift(latest, -1) else 90
-            try:
-                age = (today - dt.date.fromisoformat(row["fetched_at"][:10])).days if row else ttl
-            except (ValueError, KeyError, TypeError):
-                age = ttl
-            if not row or not row.get("bars") or age >= ttl:
-                try:
-                    bars = fetch_month(day, exchange, session)
-                    row = {"exchange": exchange, "ym": day.isoformat(), "bars": bars,
-                           "fetched_at": dt.datetime.now(dt.timezone.utc).isoformat()}
-                    store.upsert("tw_revenue_months", [row], "exchange,ym")
-                    fetched += 1
-                except (requests.RequestException, ValueError, RuntimeError) as error:
-                    failed.append(f"{exchange} {day:%Y-%m}: {str(error)[:100]}")
-                finally:
-                    time.sleep(3.2)
-            if row and row.get("bars"):
-                history[key] = row
-    # The current official feed can be newer than the archive. Overlay actual
-    # amounts only; do not reconstruct last-year revenue from rounded growth %.
+    first = shift(latest, -(MONTHS - 1))
+    history = {(r["exchange"], str(r["ym"])[:10]): r
+               for r in store.select("tw_revenue_months", {"select": "*", "ym": f"gte.{first.isoformat()}"}) if r.get("bars")}
+    changed = set()
+    # Actual amounts only; never reconstruct last-year revenue from rounded growth %.
     for ticker, r in revdf.iterrows():
         day = month(r.get("ym"))
         pair = [r.get("rev_month"), r.get("rev_prior")]
         if day is None or day > latest or not valid_pair(pair):
             continue
         key = (r.get("exchange"), day.isoformat())
-        row = history.setdefault(key, {"bars": {}})
-        row["fetched_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
-        row["bars"][ticker] = pair
-    return history, {"fetched": fetched, "failed": failed, "status": "partial" if failed else "ok"}
+        row = history.setdefault(key, {"exchange": key[0], "ym": key[1], "bars": {}})
+        if row["bars"].get(ticker) != pair:
+            row["bars"][ticker] = pair
+            row["fetched_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
+            changed.add(key)
+    failed = []
+    for key in sorted(changed):
+        try:
+            store.upsert("tw_revenue_months", [{k: history[key][k] for k in ("exchange", "ym", "bars", "fetched_at")}], "exchange,ym")
+        except Exception as error:  # noqa: BLE001 - scoring can go on; the run is reported as failed
+            failed.append(f"{key[0]} {key[1][:7]}: {str(error)[:100]}")
+    return history, {"updated_months": len(changed), "failed": failed, "status": "partial" if failed else "ok"}
 
 
 def metrics(ticker, exchange, ym, history, today=None):

@@ -166,7 +166,7 @@ def parse_tx_foreign(inst: list[dict]) -> tuple[dt.date, float]:
 def breadth(bars: dict[dt.date, dict]) -> dict[dt.date, float]:
     """{日期: {代號: [收盤, ...]}} → 收盤價高於自己 60 日均線的普通股比例（%）。60 日內至少要有 50 日收盤價。"""
     import pandas as pd
-    px = pd.DataFrame({d: {t: b[0] for t, b in day.items() if re.fullmatch(r"[1-9]\d{3}", t) and b and b[0]} for d, day in bars.items() if day}).T.sort_index().astype(float)
+    px = pd.DataFrame({d: {t: b[0] for t, b in day.items() if re.fullmatch(r"[1-9]\d{3}", t) and b and b[0]} for d, day in bars.items() if "_TAIEX" in day}).T.sort_index().astype(float)
     if len(px) < MA_DAYS:
         return {}
     ma = px.rolling(MA_DAYS, min_periods=MIN_DAYS).mean()

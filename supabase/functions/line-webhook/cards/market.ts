@@ -2,7 +2,7 @@
 import { taipeiDay, diffDays } from '../format.ts';
 import { T, note, row, rule, card, page } from '../ui.ts';
 
-export const TEMP_SERIES = [["vix", "VIX", 1], ["tw_vix", "台灣 VIX", 1], ["crypto_fng", "加密貨幣恐慌貪婪", 0], ["usdtwd", "美元兌台幣", 2], ["gold_usd", "國際金價（美元／盎司）", 1]];
+export const TEMP_SERIES = [["vix", "VIX", 1], ["tw_vol", "台股波動度", 1], ["crypto_fng", "加密貨幣恐慌貪婪", 0], ["usdtwd", "美元兌台幣", 2], ["gold_usd", "國際金價（美元／盎司）", 1]];
 const FNG_CN = { "extreme fear": "極度恐慌", fear: "恐慌", neutral: "中立", greed: "貪婪", "extreme greed": "極度貪婪" };
 
 export function temperatureModel(rows, now = new Date()) {
@@ -18,7 +18,7 @@ export function temperatureModel(rows, now = new Date()) {
 }
 /** Direction only: these thresholds are not tested, so no "panic" verdicts on VIX. */
 export function temperatureLead(m) {
-  const vix = m.filter((x) => /vix/.test(x.id) && !x.old), f = m.find((x) => x.id === "crypto_fng" && x.label && !x.old);
+  const vix = m.filter((x) => /vix|tw_vol/.test(x.id) && !x.old), f = m.find((x) => x.id === "crypto_fng" && x.label && !x.old);
   const bits = vix.map((x) => `${x.name} ${x.up > 0 ? "上升" : x.up < 0 ? "下降" : "持平"}`);
   if (f) bits.push(`加密貨幣情緒${f.label}`);
   return bits.join("，") || null;
@@ -29,5 +29,5 @@ export function temperatureCard(rows, now = new Date()) {
   const lead = temperatureLead(m);
   return card(`市場溫度${lead ? "：" + lead : ""}`, page({ title: "市場溫度", sub: "最新讀數，和前一筆比", lead, body: [
     ...m.map((x) => row({ title: x.name, sub: x.day.slice(5) + (x.old ? " · 資料較舊" : ""), value: x.value + (x.label ? " " + x.label : ""), hint: x.change })),
-    rule(), note("VIX 越高代表市場預期波動越大。圖表在儀表板的「市場情緒」。"), note("來源：FRED、臺灣期交所、alternative.me、gold-api.com，不保證正確。", { margin: "sm" })] }));
+    rule(), note("VIX 是市場預期的波動，台股波動度是最近 20 個交易日實際的波動，越高越不平靜。圖表在儀表板的「市場情緒」。"), note("來源：FRED、alternative.me、gold-api.com，不保證正確。", { margin: "sm" })] }));
 }

@@ -1,13 +1,12 @@
 name: tw-crawl
 
-# Taiwan market: TWSE closes 13:30 Taipei (05:30 UTC). Runs once a day after the close, weekdays.
-# The first run back-fills ~150 trading days of prices (about 20 minutes); later runs add one day.
+# Taiwan market, openly licensed files only. The TWSE open data shows a session the next morning, so each run adds the
+# previous session. Supabase pg_cron dispatches this workflow (from_cron=true); the GitHub schedules are backups, and the
+# guard skips them when the board is already in. The files only hold the latest session: a missed day cannot be back-filled.
 on:
   schedule:
-    # Supabase pg_cron dispatches this workflow at 15:45 Taipei (from_cron=true). These GitHub schedules are late
-    # backups (GitHub often starts them ~8 hours late); the guard skips them when the board is already in.
-    - cron: "40 7 * * 1-5"    # 15:40 Taipei
-    - cron: "10 10 * * 1-5"   # 18:10 Taipei
+    - cron: "40 2 * * 2-6"    # 10:40 Taipei, Tue-Sat
+    - cron: "10 5 * * 2-6"    # 13:10 Taipei, Tue-Sat
   workflow_dispatch:
     inputs:
       send_digest:
@@ -49,13 +48,14 @@ jobs:
       - if: steps.guard.outputs.skip != 'true'
         run: python -m pytest -q tests/test_tw.py tests/test_research.py tests/test_schedule_guard.py
       - name: Run Taiwan crawler
+        id: crawl
         if: steps.guard.outputs.skip != 'true'
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         run: python -m crawler.tw
-      - name: Send Taiwan digest after a successful crawl
-        if: steps.guard.outputs.skip != 'true' && (github.event_name == 'schedule' || inputs.from_cron || inputs.send_digest)
+      - name: Send Taiwan digest when there is a new session
+        if: steps.guard.outputs.skip != 'true' && (steps.crawl.outputs.fresh == 'true' || inputs.send_digest) && (github.event_name == 'schedule' || inputs.from_cron || inputs.send_digest)
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}

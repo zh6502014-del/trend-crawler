@@ -26,15 +26,6 @@ def test_taipei_date_rolls_over_at_16_utc():
     assert g.taipei_today(dt.datetime(2026, 10, 19, 16, 1, tzinfo=dt.timezone.utc)) == dt.date(2026, 10, 20)
 
 
-def test_skip_only_when_today_is_in():
-    at = dt.datetime(2026, 10, 19, 10, 10, tzinfo=dt.timezone.utc)   # the 18:10 Taipei backup
-    assert g.decide("tw", Store([{"as_of": "2026-10-19"}]), at) is True
-    assert g.decide("tw", Store([{"as_of": "2026-10-16"}]), at) is False   # 15:40 run was dropped: crawl now
-    st = Store()
-    g.decide("tw", st, at)
-    assert st.asked[0][0] == "tw_scores" and st.asked[0][1]["board"] == "eq.tw_main"
-
-
 def test_doubt_means_crawl():
     at = dt.datetime(2026, 10, 19, 10, 10, tzinfo=dt.timezone.utc)
     assert g.decide("tw", Store(fail=True), at) is False
@@ -47,20 +38,6 @@ def test_main_writes_github_output(tmp_path, monkeypatch):
     monkeypatch.setattr(g, "decide", lambda market: True)
     assert g.main(["tw"]) == 0
     assert out.read_text() == "skip=true\n"
-
-
-def test_expected_session_handles_late_runs_and_weekends():
-    utc = dt.timezone.utc
-    assert g.expected_session(dt.datetime(2026, 11, 6, 10, 10, tzinfo=utc)) == dt.date(2026, 11, 6)   # Fri 18:10
-    assert g.expected_session(dt.datetime(2026, 11, 6, 17, 26, tzinfo=utc)) == dt.date(2026, 11, 6)   # Sat 01:26 Taipei
-    assert g.expected_session(dt.datetime(2026, 11, 9, 1, 0, tzinfo=utc)) == dt.date(2026, 11, 6)     # Mon 09:00, before close
-    assert g.expected_session(dt.datetime(2026, 11, 9, 7, 40, tzinfo=utc)) == dt.date(2026, 11, 9)    # Mon 15:40
-
-
-def test_backup_after_midnight_skips_when_board_is_in():
-    late = dt.datetime(2026, 11, 6, 17, 26, tzinfo=dt.timezone.utc)   # what happened on 11/6
-    assert g.decide("tw", Store([{"as_of": "2026-11-06"}]), late) is True
-    assert g.decide("tw", Store([{"as_of": "2026-11-05"}]), late) is False
 
 
 class RunStore:
@@ -96,3 +73,24 @@ def test_us_guard_sends_a_bounded_query_and_crawls_on_doubt():
     assert params["status"] == "eq.ok" and params["finished_at"] == "gte.2026-11-09T07:35:00+00:00"
     assert g.decide("us", Store(fail=True), now) is False
     assert g.decide("eu", RunStore([]), now) is False
+
+
+def _utc(*a):
+    return dt.datetime(*a, tzinfo=dt.timezone.utc)
+
+
+def test_expected_session_is_the_previous_weekday():
+    assert g.expected_session(_utc(2026, 11, 6, 1, 15)) == dt.date(2026, 11, 5)   # Fri 09:15
+    assert g.expected_session(_utc(2026, 11, 7, 1, 15)) == dt.date(2026, 11, 6)   # Sat 09:15
+    assert g.expected_session(_utc(2026, 11, 9, 7, 45)) == dt.date(2026, 11, 6)   # Mon 15:45
+    assert g.expected_session(_utc(2026, 11, 6, 17, 26)) == dt.date(2026, 11, 5)  # Sat 01:26: Friday is not out yet
+    assert g.expected_session(_utc(2026, 11, 8, 17, 0)) == dt.date(2026, 11, 6)   # Mon 01:00
+
+
+def test_skip_only_when_that_session_is_in():
+    at = _utc(2026, 10, 20, 2, 40)
+    assert g.decide("tw", Store([{"as_of": "2026-10-19"}]), at) is True
+    assert g.decide("tw", Store([{"as_of": "2026-10-16"}]), at) is False
+    st = Store()
+    g.decide("tw", st, at)
+    assert st.asked[0][0] == "tw_scores" and st.asked[0][1]["board"] == "eq.tw_main"

@@ -20,16 +20,16 @@ def taipei_today(now: dt.datetime | None = None) -> dt.date:
     return (now or dt.datetime.now(dt.timezone.utc)).astimezone(TAIPEI).date()
 
 
-TW_CLOSE_SETTLED = dt.time(14, 0)  # TWSE closes 13:30 Taipei; after 14:00 today's session counts
+TW_OPEN_DATA_READY = dt.time(9, 0)  # the TWSE open data shows a session the next morning
 
 
 def expected_session(now: dt.datetime | None = None) -> dt.date:
-    """The latest weekday session that has closed by `now` (Taipei).
+    """The latest weekday session the open data should hold at `now` (Taipei): the previous weekday, from 09:00 on.
 
     GitHub often delays the scheduled runs by hours, so the backup can land after midnight;
     comparing against the calendar date then would re-crawl a board that is already in."""
     local = (now or dt.datetime.now(dt.timezone.utc)).astimezone(TAIPEI)
-    day = local.date() if local.time() >= TW_CLOSE_SETTLED else local.date() - dt.timedelta(days=1)
+    day = local.date() - dt.timedelta(days=1 if local.time() >= TW_OPEN_DATA_READY else 2)
     while day.weekday() >= 5:
         day -= dt.timedelta(days=1)
     return day

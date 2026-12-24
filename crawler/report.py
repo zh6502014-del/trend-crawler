@@ -230,7 +230,8 @@ def run_tw_report(store, today: dt.date | None = None) -> dict:
         print("  tw report: no score history yet")
         return {"cohorts": 0, "rows": 0}
     pd_rows = store.select("tw_price_days", {"select": "day,bars", "day": f"gte.{min(cohorts).isoformat()}"}, page=10)
-    closes = {_d(r["day"]): {t: v[0] for t, v in (r["bars"] or {}).items() if v and v[0] is not None} for r in pd_rows}
+    closes = {_d(r["day"]): {t: v[0] for t, v in (r["bars"] or {}).items() if v and v[0] is not None}
+              for r in pd_rows if BENCH in (r["bars"] or {})}   # a day still waiting for TWSE has no index
     out = compute_report(cohorts, closes, boards=boards, bench=BENCH)
     buckets = save_buckets(store, board_scores, closes, BENCH, "tw")
     if out:

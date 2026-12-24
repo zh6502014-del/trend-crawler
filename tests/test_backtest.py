@@ -26,12 +26,6 @@ def test_evaluate_finds_a_planted_signal():
     assert abs(res["growth_1m"]["ic_mean"]) < 0.2
 
 
-def test_parse_mops_month():
-    html = ("<tr><td>2330</td><td>台積電</td><td>1,000</td><td>900</td><td>800</td><td>11.1</td><td>25.0</td></tr>"
-            "<tr><td>合計</td><td></td><td>5</td><td>5</td><td>5</td></tr><tr><td>00919</td><td>x</td><td>1</td><td>1</td><td>1</td></tr>")
-    assert bt.parse_mops_month(html) == {"2330": (1000.0, 800.0)}
-
-
 def test_tw_panel_uses_only_published_months():
     d = dt.date(2025, 6, 30)
     rev = {}

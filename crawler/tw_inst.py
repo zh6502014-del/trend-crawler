@@ -1,8 +1,9 @@
 """Taiwan "big money" signals: institutional net buying (三大法人), director pledging and insider transfer filings.
 
 Sources (all official, free):
-- TWSE  T86  三大法人買賣超日報 (per day, JSON)         https://www.twse.com.tw/rwd/zh/fund/T86
-- TPEx  三大法人買賣明細 (per day, JSON)                 https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade
+- TPEx  三大法人買賣明細 (data.gov.tw 11856, CSV, latest session only)
+  OTC stocks only. The TWSE equivalent is a product the exchange sells, has no open-data version, and its website
+  forbids automated downloads, so listed stocks have no flow data (removed 2026-12-24).
 - 董監事持股餘額明細 (設質): OpenAPI t187ap11_L / mopsfin_t187ap11_O
 - 內部人持股轉讓事前申報: OpenAPI t187ap12_L / mopsfin_t187ap12_O
 
@@ -11,23 +12,19 @@ Daily institutional flows are cached in tw_inst_days (day -> {code: [foreign_net
 from __future__ import annotations
 
 import datetime as dt
-import json
 import re
-import time
 
 import numpy as np
 import pandas as pd
 
 from . import tw
 
-TWSE_T86 = "https://www.twse.com.tw/rwd/zh/fund/T86?date={d}&selectType=ALLBUT0999&response=json"
-TPEX_INSTI = "https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade?type=Daily&sect=EW&date={d}&response=json"
+TPEX_INSTI = "https://www.tpex.org.tw/web/stock/3insti/DAILY_TradE/3itrade_hedge_result.php?l=zh-tw&se=EW&t=D&o=data"
 TWSE_PLEDGE = ["https://openapi.twse.com.tw/v1/opendata/t187ap11_L"]
 TPEX_PLEDGE = ["https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap11_O"]
 TWSE_XFER = ["https://openapi.twse.com.tw/v1/opendata/t187ap12_L"]
 TPEX_XFER = ["https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap12_O"]
 
-MIN_CODES = 1500         # both markets together report ~1,850 codes a day; fewer means one market was missing
 KEEP_DAYS = 30           # trading days of flows we keep around (20 are used)
 BUY_20D = 0.10           # "法人買超": net buying over 20 days >= 10% of the traded volume (about the top quarter) ...
 TRUST_STREAK_MIN = 3     # "投信連買": the investment trusts were net buyers on this many trading days in a row, up to the latest
@@ -41,83 +38,38 @@ def _clean(f: str) -> str:
 
 # ── one trading day ─────────────────────────────────────────────────────────
 
-def parse_twse_t86(payload: dict) -> dict | None:
-    """-> {code: [foreign_net, trust_net, total_net]} in shares; None when closed / no data."""
-    if not isinstance(payload, dict) or payload.get("stat") != "OK":
-        return None
-    f = [_clean(x) for x in payload.get("fields") or []]
-
-    def idx(name):
-        return f.index(name) if name in f else None
-
-    i_code = idx("證券代號")
-    i_f1, i_f2 = idx("外陸資買賣超股數(不含外資自營商)"), idx("外資自營商買賣超股數")
-    i_t, i_all = idx("投信買賣超股數"), idx("三大法人買賣超股數")
-    if None in (i_code, i_t, i_all) or (i_f1 is None and i_f2 is None):
-        return None
-    out = {}
-    for r in payload.get("data") or []:
-        code = str(r[i_code]).strip()
-        if not tw.CODE_OK.match(code):
-            continue
-        fo = sum((tw._num(r[i]) or 0) for i in (i_f1, i_f2) if i is not None)
-        out[code] = [fo, tw._num(r[i_t]) or 0, tw._num(r[i_all]) or 0]
-    return out or None
-
-
-def parse_tpex_insti(payload: dict) -> dict | None:
-    """TPEx table: code, name, then 7 groups of (buy, sell, net): foreign ex-dealer, foreign dealer, foreign total,
-    trust, dealer self, dealer hedge, dealer total; then the grand total."""
-    if not isinstance(payload, dict) or str(payload.get("stat", "ok")).lower() != "ok":
-        return None
-    for t in payload.get("tables") or []:
-        f = t.get("fields") or []
-        if len(f) != 24 or "三大法人" not in _clean(f[-1]):
-            continue
-        out = {}
-        for r in t.get("data") or []:
-            code = str(r[0]).strip()
-            if tw.CODE_OK.match(code):
-                out[code] = [tw._num(r[10]) or 0, tw._num(r[13]) or 0, tw._num(r[23]) or 0]
-        return out or None
-    return None
-
-
-def fetch_inst_day(day: dt.date, session=None) -> dict | None:
-    a = parse_twse_t86(json.loads(tw._get(TWSE_T86.format(d=day.strftime("%Y%m%d")), session)))
-    time.sleep(tw.PAUSE)
-    b = parse_tpex_insti(json.loads(tw._get(TPEX_INSTI.format(d=day.strftime("%Y/%m/%d")), session)))
-    time.sleep(tw.PAUSE)
-    if a is None or b is None:   # the TWSE report comes out later than TPEx's: never pass off half a day as a whole one
-        raise RuntimeError(f"{'TWSE' if a is None else 'TPEx'} has not published this day yet")
-    return {**b, **a}
+def parse_tpex_insti(text: str) -> tuple[dt.date, dict]:
+    """Open-data CSV -> (session date, {code: [foreign incl. dealers, trust, all three] net shares})."""
+    from .tw_market import _date, _rows
+    rows = _rows(text, "代號")
+    dates = {r["資料日期"] for r in rows if r.get("資料日期")}
+    if len(dates) != 1:
+        raise RuntimeError(f"TPEx flows carry {len(dates)} dates, expected one")
+    out = {r["代號"]: [tw._num(r[k]) or 0 for k in ("外資及陸資買賣超股數", "投信買賣超股數", "三大法人買賣超股數合計")]
+           for r in rows if tw.CODE_OK.match(r["代號"])}
+    if not out:
+        raise RuntimeError("TPEx flows are empty")
+    return _date(dates.pop()), out
 
 
 def load_inst(store, days: list[dt.date], session=None) -> dict:
-    """Flows for the given trading days (cached in tw_inst_days). Returns {day: {code: [..]}}."""
+    """OTC flows for the given trading days (kept in tw_inst_days). Returns {day: {code: [..]}}."""
     days = sorted(days)[-KEEP_DAYS:]
     have: dict[dt.date, dict] = {}
     try:
         for r in store.select("tw_inst_days", {"select": "day,bars", "day": f"gte.{days[0].isoformat()}"}, page=10):
-            if len(r["bars"] or {}) >= MIN_CODES:   # a cached half day is fetched again
+            if r["bars"]:
                 have[dt.date.fromisoformat(str(r["day"])[:10])] = r["bars"]
     except Exception as e:  # noqa: BLE001
         print(f"  tw inst cache unavailable ({str(e)[:100]})")
-    fetched = 0
-    for d in reversed([d for d in days if d not in have]):
-        try:
-            bars = fetch_inst_day(d, session)
-        except Exception as e:  # noqa: BLE001
-            print(f"  tw inst {d}: {str(e)[:100]}")
-            continue
-        have[d] = bars or {}
-        fetched += 1
-        try:
-            store.upsert("tw_inst_days", [{"day": d.isoformat(), "bars": bars or {}}], on_conflict="day")
-        except Exception as e:  # noqa: BLE001
-            print(f"  tw inst could not cache {d}: {str(e)[:100]}")
-    print(f"  tw inst: {fetched} days fetched, {sum(1 for v in have.values() if v)} days available")
-    return {d: b for d, b in have.items() if b and d in days}
+    try:   # stored under its own date, which can be a session ahead of the price board
+        day, bars = parse_tpex_insti(tw._get(TPEX_INSTI, session, encodings=("utf-8-sig", "cp950")))
+        have[day] = bars
+        store.upsert("tw_inst_days", [{"day": day.isoformat(), "bars": bars}], on_conflict="day")
+    except Exception as e:  # noqa: BLE001
+        print(f"  tw inst: nothing new ({str(e)[:100]})")
+    print(f"  tw inst: {sum(1 for d in days if d in have)} of {len(days)} days available")
+    return {d: b for d, b in have.items() if d in days}
 
 
 def inst_frame(inst: dict, price_hist: dict) -> pd.DataFrame:
@@ -126,7 +78,9 @@ def inst_frame(inst: dict, price_hist: dict) -> pd.DataFrame:
     if len(days) < 5:
         return pd.DataFrame()
     rows = {}
-    codes = set().union(*[set(inst[d]) for d in days])
+    # Days cached before 2026-12-24 still hold listed stocks: use OTC codes only (TPEx quotes carry shares issued, TWSE ones do not).
+    otc = {c for d in days for c, bar in price_hist[d].items() if len(bar) > 3 and bar[3]}
+    codes = set().union(*[set(inst[d]) for d in days]) & otc
 
     def ratio(code, ds, k):
         net = sum(inst[d].get(code, [0, 0, 0])[k] for d in ds)

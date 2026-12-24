@@ -487,13 +487,13 @@ test("alerts list and industry list are cards whose rows send the next command",
 
 test("market-sentiment alerts: aliases, set, menu, list and delete never touch the stock tables", async () => {
   assert.deepEqual(parseCommand("提醒 VIX>30"), { cmd: "alert", ticker: "^VIX", metric: "level", op: ">", value: 30 });
-  assert.deepEqual(parseCommand("提醒 台灣VIX >= 25.5"), { cmd: "alert", ticker: "^TWVIX", metric: "level", op: ">=", value: 25.5 });
-  assert.deepEqual(parseCommand("提醒 twvix>20"), { cmd: "alert", ticker: "^TWVIX", metric: "level", op: ">", value: 20 });
+  assert.deepEqual(parseCommand("提醒 台股波動 >= 25.5"), { cmd: "alert", ticker: "^TWVOL", metric: "level", op: ">=", value: 25.5 });
+  assert.deepEqual(parseCommand("提醒 twvol>20"), { cmd: "alert", ticker: "^TWVOL", metric: "level", op: ">", value: 20 });
   assert.deepEqual(parseCommand("alert fng<25"), { cmd: "alert", ticker: "^FNG", metric: "level", op: "<", value: 25 });
   assert.deepEqual(parseCommand("提醒 恐慌貪婪 讀數 < 25"), { cmd: "alert", ticker: "^FNG", metric: "level", op: "<", value: 25 });
   assert.deepEqual(parseCommand("提醒 VIX"), { cmd: "alertmenu", ticker: "^VIX" });
   assert.deepEqual(parseCommand("刪提醒 VIX"), { cmd: "delalert", ticker: "^VIX" });
-  assert.deepEqual(parseCommand("刪提醒 台灣 VIX"), { cmd: "delalert", ticker: "^TWVIX" });
+  assert.deepEqual(parseCommand("刪提醒 台股波動度"), { cmd: "delalert", ticker: "^TWVOL" });
   assert.equal(parseCommand("提醒 NRXS 分數>70").cmd, "alert");                     // 原本的股票提醒不受影響
   assert.equal(parseCommand("提醒 NRXS 分數>70").ticker, "NRXS");
 
@@ -501,8 +501,8 @@ test("market-sentiment alerts: aliases, set, menu, list and delete never touch t
   const set = await run({ cmd: "alert", ticker: "^VIX", metric: "level", op: ">", value: 30 }, db, {});
   assert.match(set[0].text, /已設定：VIX 讀數>30/); assert.match(set[0].text, /美股/);
   assert.deepEqual(w[0].b[0], { user_id: "u1", ticker: "^VIX", metric: "level", op: ">", value: 30 });
-  const tw = await run({ cmd: "alert", ticker: "^TWVIX", metric: "level", op: ">", value: 25 }, mkDb({ "user_alerts": [] }), {});
-  assert.match(tw[0].text, /台灣 VIX 讀數>25/); assert.match(tw[0].text, /台股/);
+  const tw = await run({ cmd: "alert", ticker: "^TWVOL", metric: "level", op: ">", value: 25 }, mkDb({ "user_alerts": [] }), {});
+  assert.match(tw[0].text, /台股波動度 讀數>25/); assert.match(tw[0].text, /台股/);
 
   const menu = await run({ cmd: "alertmenu", ticker: "^VIX" }, mkDb({ "macro_series": [{ as_of: "2026-12-14", value: 17.25 }] }), {});
   assert.match(allText(menu[0]), /^VIX 提醒\n目前 17\.3（2026-12-14）/);
@@ -514,8 +514,8 @@ test("market-sentiment alerts: aliases, set, menu, list and delete never touch t
   const txt = allText(list);
   assert.match(txt, /VIX/); assert.match(txt, /讀數 > 30/); assert.ok(!txt.includes("^VIX"));
   assert.ok(JSON.stringify(list).includes('"text":"提醒 VIX"'), "tapping the row opens the VIX menu");
-  const del = await run({ cmd: "delalert", ticker: "^TWVIX" }, mkDb({}), {});
-  assert.match(del[0].text, /已刪除 台灣 VIX/);
+  const del = await run({ cmd: "delalert", ticker: "^TWVOL" }, mkDb({}), {});
+  assert.match(del[0].text, /已刪除 台股波動度/);
 });
 
 // ── 市場溫度指令（2026-12-15）──
@@ -525,22 +525,22 @@ test("市場溫度: parse, aliases and the 'did you mean' list", () => {
   for (const w of ["市場溫度", "市場情緒", "恐慌指數", "溫度"]) assert.equal(parseCommand(w).cmd, "temp", w);
   assert.equal(parseCommand("台股 市場溫度").cmd, "temp");
   assert.equal(suggest("市場")[0], "市場溫度");
-  assert.deepEqual(parseCommand("提醒 台灣VIX"), { cmd: "alertmenu", ticker: "^TWVIX" });
+  assert.deepEqual(parseCommand("提醒 台股波動"), { cmd: "alertmenu", ticker: "^TWVOL" });
   assert.deepEqual(parseCommand("提醒 FNG"), { cmd: "alertmenu", ticker: "^FNG" });
 });
 
 test("市場溫度: readings, change, FNG label, stale flag, and attribution", () => {
   const rows = {
     vix: [{ as_of: "2026-12-11", value: 31.2 }, { as_of: "2026-12-10", value: 30 }],
-    tw_vix: [{ as_of: "2026-12-15", value: 22.5 }, { as_of: "2026-12-14", value: 22.5 }],
+    tw_vol: [{ as_of: "2026-12-15", value: 22.5 }, { as_of: "2026-12-14", value: 22.5 }],
     crypto_fng: [{ as_of: "2026-12-15", value: 54, label: "Neutral" }],
     usdtwd: [{ as_of: "2026-11-20", value: 32.12 }],
     gold_usd: [],
   };
   const t = allText(temperatureCard(rows, new Date("2026-12-15T10:00:00Z")));
-  assert.match(t, /VIX 上升，台灣 VIX 持平，加密貨幣情緒中立/);
+  assert.match(t, /VIX 上升，台股波動度 持平，加密貨幣情緒中立/);
   assert.match(t, /\nVIX\n12-11\n31\.2\n▲ 1\.2/);
-  assert.match(t, /台灣 VIX\n12-15\n22\.5\n持平/);
+  assert.match(t, /台股波動度\n12-15\n22\.5\n持平/);
   assert.match(t, /加密貨幣恐慌貪婪\n12-15\n54 中立/);
   assert.match(t, /美元兌台幣\n11-20 · 資料較舊\n32\.12/);
   assert.ok(!t.includes("國際金價"), "series without data are skipped");
@@ -555,7 +555,7 @@ test("市場溫度: run() reads each series and offers the alert buttons", async
   assert.match(allText(out[0]), /VIX\n12-11.*\n31\.2/);
   assert.equal(seen.length, 1);
   const acts = out[0].quickReply.items.map((i) => i.action.text);
-  assert.ok(acts.includes("提醒 VIX") && acts.includes("提醒 台灣VIX") && acts.includes("提醒 FNG"));
+  assert.ok(acts.includes("提醒 VIX") && acts.includes("提醒 台股波動") && acts.includes("提醒 FNG"));
   const failing = await run({ cmd: "temp" }, { ...db, get: async () => { throw new Error("db down"); } }, {});
   assert.match(failing[0].text, /還沒有市場情緒資料/);
 });

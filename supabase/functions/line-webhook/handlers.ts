@@ -128,7 +128,7 @@ export async function run(cmd, db, ctx) {
         rows[id] = await db.get(`macro_series?series_id=eq.${id}&order=as_of.desc&limit=2&select=series_id,as_of,value,label`).catch(() => []);
       }));
       return withQuick([temperatureCard(rows)],
-        [qr("設 VIX 提醒", "提醒 VIX"), qr("設台灣VIX提醒", "提醒 台灣VIX"), qr("設 FNG 提醒", "提醒 FNG"), qr("儀表板", "儀表板"), qr("今日", "今日")]);
+        [qr("設 VIX 提醒", "提醒 VIX"), qr("設台股波動提醒", "提醒 台股波動"), qr("設 FNG 提醒", "提醒 FNG"), qr("儀表板", "儀表板"), qr("今日", "今日")]);
     }
     case "dash": {
       const d = await dashLink(db, dash, cmd.ticker);

@@ -12,7 +12,7 @@
   // kind: risk = 數字越高越恐慌（不用漲紅跌綠的語意）；price = 一般價格（沿用專案漲跌色）
   const DEFS = {
     vix: { short: 'VIX', title: 'VIX 恐慌指數（美股）', kind: 'risk', color: '#e5465c', dec: 2, refs: [[20, '20'], [30, '30']], refNote: '虛線 20、30 是常見的經驗分界（20 以上轉緊張、30 以上偏恐慌），不是官方標準。' },
-    tw_vix: { short: '台灣 VIX', title: '台灣 VIX（臺指選擇權波動率指數）', kind: 'risk', color: '#e8921c', dec: 2 },
+    tw_vol: { short: '台股波動度', title: '台股波動度（加權指數最近 20 個交易日，年化 %）', kind: 'risk', color: '#e8921c', dec: 1, refNote: '用加權指數每天的漲跌幅算出來的實際波動，不是市場預期；越高代表最近漲跌越劇烈。' },
     crypto_fng: { short: '加密貨幣恐慌貪婪', title: '加密貨幣恐慌貪婪指數', kind: 'risk', color: '#14b08b', dec: 0, min: 0, max: 100, refs: [[25, '25'], [75, '75']], refNote: '0 = 極度恐慌、100 = 極度貪婪；衡量的是加密貨幣市場，不是股市。虛線 25、75 只是參考。' },
     // kind: flow = 只描述狀態，漲跌不上色
     tw_turnover: { short: '大盤成交金額', title: '上市成交金額（億元）', kind: 'flow', color: '#7c8aa5', dec: 0, suffix: ' 億', chart: 'turnover', refNote: '柱子是每日成交金額，線是前 20 個交易日的平均（不含當天）。' },
@@ -36,7 +36,7 @@
     gold_twd_qian: { short: '台幣金價（每台錢）', title: '台幣金價（每台錢，換算）', kind: 'price', color: '#a86f1a', dec: 0, prefix: 'NT$', tw: true },
   };
   const SECTIONS = [
-    { id: 'fear', title: '① 恐慌與情緒', ids: ['vix', 'tw_vix', 'crypto_fng', 'us_fsi'] },
+    { id: 'fear', title: '① 恐慌與情緒', ids: ['vix', 'tw_vol', 'crypto_fng', 'us_fsi'] },
     { id: 'flow', title: '② 台股成交與參與者（參考用，不計分）', ids: ['tw_turnover', 'tw_breadth', 'tw_retail_m', 'tw_margin', 'otc_sh_foreign', 'otc_daytrade', 'tmf_ls', 'tx_foreign'] },
     { id: 'world', title: '③ 主要股市指數（美、日、台）', ids: ['idx_tw', 'idx_us', 'idx_jp'], compare: true },
     { id: 'gold', title: '④ 黃金與匯率', ids: ['gold_usd', 'usdtwd', 'gold_twd_qian'], gold: true },
@@ -86,6 +86,7 @@
     const a = rows[rows.length - 2].value; const b = rows[rows.length - 1].value;
     return { abs: b - a, pct: a ? b / a - 1 : null };
   };
+  const volZone = (v) => (v < 20 ? ['平穩', 'calm'] : v < 30 ? ['正常', 'calm'] : v < 40 ? ['波動大', 'warn'] : ['波動很大', 'bad']);   // 約為 2026 年自己的四分位
   const vixZone = (v) => (v < 15 ? ['平靜', 'calm'] : v < 20 ? ['正常', 'calm'] : v < 30 ? ['緊張', 'warn'] : ['恐慌', 'bad']);
   const fngCn = (label) => FNG_CN[String(label || '').toLowerCase()] || (label ? String(label) : '');
   const spct = (v, d = 1) => (num(v) ? (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v * 100).toFixed(d) + '%' : '—');
@@ -107,13 +108,13 @@
     const all = (k) => series[k] || []; const last = (k) => all(k)[all(k).length - 1]; const out = [];
     const rank = { calm: 0, warn: 1, bad: 2 };
 
-    // 1. 市場緊張嗎：VIX、台灣 VIX、金融壓力
+    // 1. 市場緊張嗎：VIX、台股波動度、金融壓力
     const why = []; let us = null; let tw = null;
     if (last('vix')) { const [z, c] = vixZone(last('vix').value); us = c; why.push(`VIX ${nf(last('vix').value, 1)}，屬於「${z}」（20 以上緊張、30 以上恐慌）`); }
-    if (last('tw_vix')) {
-      const v = last('tw_vix').value; const [z, c] = vixZone(v); tw = c;
-      const top = all('tw_vix').slice(-60).reduce((m, r) => (r.value > m.value ? r : m));
-      why.push(`台灣 VIX ${nf(v, 1)}，用同樣分界屬於「${z}」${top.value > v * 1.1 ? `；已低於近期高點 ${nf(top.value, 1)}（${top.as_of.slice(5)}）` : ''}`);
+    if (last('tw_vol')) {
+      const v = last('tw_vol').value; const [z, c] = volZone(v); tw = c;
+      const top = all('tw_vol').slice(-60).reduce((m, r) => (r.value > m.value ? r : m));
+      why.push(`台股波動度 ${nf(v, 1)}，屬於「${z}」（30 以上算大、40 以上很大）${top.value > v * 1.1 ? `；已低於近期高點 ${nf(top.value, 1)}（${top.as_of.slice(5)}）` : ''}`);
     }
     if (last('us_fsi')) why.push(`美國金融壓力 ${nf(last('us_fsi').value, 2)}，${last('us_fsi').value > 0 ? '高於' : '低於'}正常水準 0`);
     if (us || tw) {
@@ -203,12 +204,12 @@
     const high = Math.max(...rows.map((r) => r.value)); const pctl = percentile(rows, last.value);
     let tag = ''; let tagCls = '';
     if (id === 'vix') [tag, tagCls] = vixZone(last.value);
+    else if (id === 'tw_vol') [tag, tagCls] = volZone(last.value);
     else if (id === 'crypto_fng') { tag = fngCn(last.label); tagCls = last.value < 45 ? 'warn' : ''; }
     let sub;
     if (def.kind === 'price' && def.flag) sub = `距${rows.length >= 700 ? '近三年' : `近 ${rows.length} 個交易日`}高點 ${spct(last.value / high - 1)}`;
     else if (pctl != null) sub = `近 ${rows.length >= 700 ? '3 年' : rows.length + ' 個交易日'}第 ${pctl} 百分位`;
     else sub = '歷史累積中';
-    if (id === 'tw_vix' && rows.length < 250) sub = `${pctl != null ? `目前 ${rows.length} 筆中第 ${pctl} 百分位` : '歷史累積中'}（每天累積）`;
     if (def.kind === 'flow') sub = flowSub(id, rows, series) || sub;
     const dir = !ch || !ch.abs ? '' : ch.abs > 0 ? 'upd' : 'dnd';
     const tone = def.kind === 'flow' ? 'flat' : def.kind === 'risk' ? (ch && ch.abs > 0 ? 'risk-up' : 'risk-dn') : (def.tw ? (ch && ch.abs > 0 ? 'tw-up' : ch && ch.abs < 0 ? 'tw-down' : '') : (ch && ch.abs > 0 ? 'up' : ch && ch.abs < 0 ? 'down' : ''));
@@ -243,14 +244,14 @@
     const anyBad = lines.some((l) => l.bad);
     return `<details class="macro-sources"${anyBad ? ' open' : ''}><summary>資料來源與狀態${anyBad ? '（有來源需要注意）' : ''}</summary>
       <div class="source-status">${lines.map((l) => l.html).join('')}</div>
-      <p class="muted mc-foot">來源皆為免費，僅供個人研究，可能延遲或有誤，不是投資建議。VIX、美元兌台幣、S&amp;P 500、日經 225 優先取自聯準會聖路易分行 FRED（VIX 版權屬 CBOE，標普屬 S&amp;P Dow Jones Indices，日經屬日本經濟新聞社）；台灣 VIX 來自臺灣期貨交易所（編製公式由 CBOE／S&amp;P 授權），頁面只提供近三個月，之後每天累積；加權指數是本專案每天存的證交所收盤資料；上市成交金額與融資來自臺灣證券交易所開放資料；上櫃佔比與當沖來自櫃買中心開放資料；每月佔比來自金管會開放資料與證交所公布數字；期貨部位來自臺灣期貨交易所開放資料（以上依政府資料開放授權條款使用）；美國金融壓力指數來自 Federal Reserve Bank of St. Louis, STLFSI4, retrieved from FRED；加密貨幣恐慌貪婪來自 <a href="https://alternative.me/crypto/fear-and-greed-index/" target="_blank" rel="noopener">alternative.me</a>。國際金價取自 <a href="https://gold-api.com" target="_blank" rel="noopener">gold-api.com</a> 的現貨價（每天抓一次，從開始抓的那天起累積，來源不保證正確）。台幣金價是「國際金價 × 匯率 ÷ 31.1035 × 3.75」的理論換算，不含銀樓或銀行加價。各市場收盤日與時區不同，請看每張卡片上的資料日期。<br>顏色：台灣項目（加權指數、台幣金價）用台灣慣例「紅漲綠跌」；其他用國際慣例「綠漲紅跌」；恐慌類讀數不用漲跌色。<br>This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.</p></details>`;
+      <p class="muted mc-foot">來源皆為免費，僅供個人研究，可能延遲或有誤，不是投資建議。VIX、美元兌台幣、S&amp;P 500、日經 225 優先取自聯準會聖路易分行 FRED（VIX 版權屬 CBOE，標普屬 S&amp;P Dow Jones Indices，日經屬日本經濟新聞社）；加權指數是本專案每天存的收盤資料，台股波動度由它計算；上市成交金額與融資來自臺灣證券交易所開放資料；上櫃佔比與當沖來自櫃買中心開放資料；每月佔比來自金管會開放資料與證交所公布數字；期貨部位來自臺灣期貨交易所開放資料（以上依政府資料開放授權條款使用）；美國金融壓力指數來自 Federal Reserve Bank of St. Louis, STLFSI4, retrieved from FRED；加密貨幣恐慌貪婪來自 <a href="https://alternative.me/crypto/fear-and-greed-index/" target="_blank" rel="noopener">alternative.me</a>。國際金價取自 <a href="https://gold-api.com" target="_blank" rel="noopener">gold-api.com</a> 的現貨價（每天抓一次，從開始抓的那天起累積，來源不保證正確）。台幣金價是「國際金價 × 匯率 ÷ 31.1035 × 3.75」的理論換算，不含銀樓或銀行加價。各市場收盤日與時區不同，請看每張卡片上的資料日期。<br>顏色：台灣項目（加權指數、台幣金價）用台灣慣例「紅漲綠跌」；其他用國際慣例「綠漲紅跌」；恐慌類讀數不用漲跌色。<br>This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.</p></details>`;
   }
 
   function summaryLine(series) {
     const last = (id) => series[id]?.[series[id].length - 1];
     const parts = [];
     const v = last('vix'); if (v) parts.push(`VIX ${nf(v.value, 1)}（${vixZone(v.value)[0]}）`);
-    const t = last('tw_vix'); if (t) parts.push(`台灣 VIX ${nf(t.value, 1)}`);
+    const t = last('tw_vol'); if (t) parts.push(`台股波動度 ${nf(t.value, 1)}（${volZone(t.value)[0]}）`);
     const f = last('crypto_fng'); if (f) parts.push(`加密貨幣 ${fngCn(f.label) || nf(f.value, 0)} ${nf(f.value, 0)}`);
     const g = last('gold_twd_qian'); if (g) parts.push(`台幣金價 NT$${nf(g.value, 0)}／錢`);
     const x = last('usdtwd'); if (x) parts.push(`美元兌台幣 ${nf(x.value, 3)}`);
@@ -388,5 +389,5 @@
     draw();
   }
 
-  globalThis.Macro = { render, destroy, invalidate, _t: { fmt, inRange, percentile, changeOf, vixZone, fngCn, goldSplit, spct, priorAvg, flowSub, readings, RANGES, DEFS, SECTIONS } };
+  globalThis.Macro = { render, destroy, invalidate, _t: { volZone, fmt, inRange, percentile, changeOf, vixZone, fngCn, goldSplit, spct, priorAvg, flowSub, readings, RANGES, DEFS, SECTIONS } };
 })();

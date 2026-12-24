@@ -35,7 +35,6 @@ jobs:
           # FRED 官方 API 的免費金鑰（沒設就略過 FRED 來源，不會失敗）
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           # Yahoo Finance 條款限制自動化抓取，預設關閉；Repository Variable 設為 1 才啟用
-          MACRO_ALLOW_YAHOO: ${{ vars.MACRO_ALLOW_YAHOO || '0' }}
         run: python -m crawler.macro
       - name: Open or update a failure issue
         if: failure()

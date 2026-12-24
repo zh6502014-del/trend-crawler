@@ -28,7 +28,8 @@ WATCH_MOVE = 5.0     # score points a watchlist name must move to be mentioned
 OPS = {">": lambda a, b: a > b, ">=": lambda a, b: a >= b, "<": lambda a, b: a < b, "<=": lambda a, b: a <= b}
 METRICS = {"score": "分數", "rank": "排名", "level": "讀數"}
 # 市場情緒指標的提醒：ticker 以 ^ 開頭（不會跟股票代號混淆），metric 固定 "level"，數值取 macro_series 最新一筆。
-MACRO_ALERTS = {"^VIX": ("vix", "VIX", "us"), "^TWVIX": ("tw_vix", "台灣 VIX", "tw"), "^FNG": ("crypto_fng", "加密貨幣恐慌貪婪", "us")}
+MACRO_ALERTS = {"^VIX": ("vix", "VIX", "us"), "^TWVOL": ("tw_vol", "台股波動度", "tw"), "^FNG": ("crypto_fng", "加密貨幣恐慌貪婪", "us")}
+TW_MAX_AGE_DAYS = 4   # 台股開放資料隔天才有，週五的榜單可能週一才算出來；同一天的榜單不會重送（line_deliveries）
 MACRO_FRESH_DAYS = 6   # 超過就不拿來觸發提醒或放進訊息（避免拿過期數字說「現在」）
 
 
@@ -45,7 +46,7 @@ def macro_latest(store, today: dt.date) -> dict:
     """{series_id: (as_of, value, label)}，只含夠新的。資料表不存在或讀取失敗時回傳空（摘要照常寄出）。"""
     try:
         since = (today - dt.timedelta(days=MACRO_FRESH_DAYS + 4)).isoformat()
-        rows = store.select("macro_series", {"select": "series_id,as_of,value,label", "series_id": "in.(vix,tw_vix,crypto_fng,usdtwd)",
+        rows = store.select("macro_series", {"select": "series_id,as_of,value,label", "series_id": "in.(vix,tw_vol,crypto_fng,usdtwd)",
                                              "as_of": f"gte.{since}", "order": "as_of.asc"})
     except Exception as e:  # noqa: BLE001
         print(f"  digest: macro skipped ({type(e).__name__})")
@@ -65,7 +66,7 @@ FNG_CN = {"extreme fear": "極度恐慌", "fear": "恐慌", "neutral": "中立",
 
 
 def macro_lines(latest: dict, market: str) -> dict:
-    """摘要裡的一行「市場溫度」。美股行：VIX、加密貨幣恐慌貪婪；台股行：台灣 VIX、VIX、美元兌台幣。"""
+    """摘要裡的一行「市場溫度」。美股行：VIX、加密貨幣恐慌貪婪；台股行：台股波動度、VIX、美元兌台幣。"""
     def v(sid, name, dec=1, cn=False):
         if sid not in latest:
             return None
@@ -78,7 +79,7 @@ def macro_lines(latest: dict, market: str) -> dict:
         if us:
             out["us"] = "市場溫度：" + "、".join(us)
     if market != "us":
-        tw = [x for x in (v("tw_vix", "台灣 VIX"), v("vix", "VIX"), v("usdtwd", "美元兌台幣", 2)) if x]
+        tw = [x for x in (v("tw_vol", "台股波動度"), v("vix", "VIX"), v("usdtwd", "美元兌台幣", 2)) if x]
         if tw:
             out["tw"] = "市場溫度：" + "、".join(tw)
     return out
@@ -429,7 +430,7 @@ def run_digest(store, today: dt.date | None = None, market: str | None = None) -
         fired += tw_fired
         if market == "tw":
             # Get the snapshot date even when only an alert, rather than a board change, fired.
-            dates = sorted({r["as_of"] for r in store.select("tw_scores", {"select": "as_of", "rank": "eq.1", "board": "eq.tw_main", "as_of": f"gte.{(today - dt.timedelta(days=1)).isoformat()}"})}, reverse=True)
+            dates = sorted({r["as_of"] for r in store.select("tw_scores", {"select": "as_of", "rank": "eq.1", "board": "eq.tw_main", "as_of": f"gte.{(today - dt.timedelta(days=TW_MAX_AGE_DAYS)).isoformat()}"})}, reverse=True)
             if not dates:
                 return {"sent": False, "reason": "no fresh Taiwan scores"}
     as_of = str(dates[0])[:10]

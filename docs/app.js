@@ -54,10 +54,10 @@
     thin_volume: { label: '成交薄', tone: 'warn', help: '日均成交額偏低，小額也可能買貴、賣不掉。' },
     micro_cap: { label: '市值極小', tone: 'warn', help: '市值很小，價格波動與資訊落差都會放大。' },
     crowded: { label: '已擁擠', tone: '', help: 'Hacker News 提及與成交額都偏高，已經有不少人注意到，資訊落差變小。' },
-    inst_buy: { label: '法人買超', tone: 'ok', help: '近 20 日三大法人（外資、投信、自營商）合計買超，占同期成交量 10% 以上（約前四分之一），而且最近 5 日仍在買。' },
-    trust_buy: { label: '投信連買', tone: 'ok', help: '投信（國內基金）連續 3 個交易日以上淨買超，算到最新一個交易日。只是資料標示，不影響分數；單日買賣超可能受基金調整持股影響。' },
+    inst_buy: { label: '法人買超', tone: 'ok', help: '只提供上櫃股。近 20 日三大法人（外資、投信、自營商）合計買超，占同期成交量 10% 以上（約前四分之一），而且最近 5 日仍在買。' },
+    trust_buy: { label: '投信連買', tone: 'ok', help: '只提供上櫃股。投信（國內基金）連續 3 個交易日以上淨買超，算到最新一個交易日。只是資料標示，不影響分數；單日買賣超可能受基金調整持股影響。' },
     rev_high: { label: '營收創高', tone: 'ok', help: '最新公布的月營收，高於前 11 個月中任何一個月（創 12 個月新高）。只是資料標示，不影響分數。' },
-    multi_signal: { label: '多訊號共振', tone: 'ok', help: '成長、驗證兩個支柱各 70 分以上，加上「營收創高」「法人買超」，四項中亮了至少三項。只是資料標示，不影響分數。' },
+    multi_signal: { label: '多訊號共振', tone: 'ok', help: '成長、驗證兩個支柱各 70 分以上，加上「營收創高」「法人買超」，四項中亮了至少三項。上市股沒有法人資料，要前三項全亮。只是資料標示，不影響分數。' },
     high_pledge: { label: '董監設質高', tone: 'warn', help: '董事與監察人持股中，已質押的比例達 30% 以上；股價下跌時可能被迫補繳或賣股。' },
     insider_selling: { label: '內部人申報轉讓', tone: 'warn', help: '內部人申報預定轉讓（可能是賣出、贈與或信託），股數達已發行股數 0.2% 以上。' },
     data_thin: { label: '資料不足', tone: '', help: '季度財報不足四季或缺毛利率（金融業看淨利率），這個分數可信度較低。' },
@@ -950,7 +950,7 @@
           headerTooltip: '6 個月報酬減去加權指數的 6 個月報酬',
           formatter: (c) => `<span class="${tone(c.getValue())}">${spct(c.getValue())}</span>` },
         { title: '法人 20 日', field: 'inst_20d', width: 110, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 3,
-          headerTooltip: '近 20 日三大法人合計買賣超，占同期成交量的比例；正數是買超',
+          headerTooltip: '只有上櫃股有資料。近 20 日三大法人合計買賣超，占同期成交量的比例；正數是買超',
           formatter: (c) => `<span class="${tone(c.getValue())}">${spct(c.getValue(), 1)}</span>` },
         { title: '相對估值', field: 'rel_val', width: 104, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 4,
           headerTooltip: '「成長加便宜」在全市場的百分位（0–100，越高越有利）：近 12 月營收的市值比越低、近 3 個月營收年增越高，分數越高。回測只有微弱訊號，是同業相對位置，不是目標價，也不計入分數。',
@@ -996,15 +996,15 @@
       <div class="d-section"><h3>我的筆記</h3><div id="watch-box"></div></div>
       <div class="d-section"><h3>法人與內部人</h3>
         <dl class="facts">
-          <div><dt>三大法人 5 日</dt><dd class="${tone(d.inst_5d)}">${spct(d.inst_5d, 1)}</dd></div>
+          ${d.exchange === 'TWSE' ? '' : `<div><dt>三大法人 5 日</dt><dd class="${tone(d.inst_5d)}">${spct(d.inst_5d, 1)}</dd></div>
           <div><dt>三大法人 20 日</dt><dd class="${tone(d.inst_20d)}">${spct(d.inst_20d, 1)}</dd></div>
           <div><dt>外資 20 日</dt><dd class="${tone(d.foreign_20d)}">${spct(d.foreign_20d, 1)}</dd></div>
-          <div><dt>投信 20 日</dt><dd class="${tone(d.trust_20d)}">${spct(d.trust_20d, 1)}</dd></div>
+          <div><dt>投信 20 日</dt><dd class="${tone(d.trust_20d)}">${spct(d.trust_20d, 1)}</dd></div>`}
           <div><dt>相對估值（成長加便宜）</dt><dd>${isNum(d.rel_val) ? Math.round(d.rel_val) + ' / 100' : '—'}</dd></div>
           <div><dt>市值對近 12 月營收</dt><dd>${isNum(d.ps) ? nf(d.ps, 1) + ' 倍' : '—'}</dd></div>
           <div><dt>董監設質比例</dt><dd>${isNum(d.pledge_ratio) ? spct(d.pledge_ratio, 0).replace('+', '') : '—'}</dd></div>
         </dl>
-        <p class="chart-note">法人欄位是買賣超股數除以同期成交股數，正數代表買超，只是參考線索，不計入分數。</p>
+        <p class="chart-note">${d.exchange === 'TWSE' ? '上市股的三大法人資料沒有開放授權，所以不顯示。' : '法人欄位是買賣超股數除以同期成交股數，正數代表買超，只是參考線索，不計入分數。'}</p>
       </div>
       ${flagSections(f)}
       <div class="d-section"><h3>分數走勢</h3><div id="chart-score" class="chart-box"><p class="chart-note">載入中…</p></div></div>

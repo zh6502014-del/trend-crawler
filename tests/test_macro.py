@@ -27,14 +27,6 @@ def test_fred_without_key_is_disabled_not_failed(monkeypatch):
         macro.fetch_fred("VIXCLS", D(2026, 1, 1))
 
 
-def test_yahoo_is_off_unless_explicitly_allowed(monkeypatch):
-    monkeypatch.delenv("MACRO_ALLOW_YAHOO", raising=False)
-    with pytest.raises(macro.SourceDisabled, match="MACRO_ALLOW_YAHOO"):
-        macro.fetch_yahoo("GC=F", D(2026, 1, 1))
-    monkeypatch.setenv("MACRO_ALLOW_YAHOO", "0")
-    assert macro.yahoo_allowed() is False
-
-
 def test_api_key_never_appears_in_error_text():
     assert "SECRET123" not in macro._redact("GET https://x/?api_key=SECRET123 failed", {"api_key": "SECRET123"})
 
@@ -52,16 +44,6 @@ def test_disabled_sources_are_skipped_without_failing_the_run():
     assert "macro_series" not in st.tables or not st.tables["macro_series"]
 
 
-def test_first_ok_only_disabled_when_every_fallback_is_disabled():
-    def off():
-        raise macro.SourceDisabled("x")
-    with pytest.raises(macro.SourceDisabled):
-        macro._first_ok(("A", off), ("B", off))
-    with pytest.raises(RuntimeError) as e:
-        macro._first_ok(("A", off), ("B", _boom("503")))
-    assert not isinstance(e.value, macro.SourceDisabled)
-
-
 def test_taiwan_index_is_read_from_the_projects_own_table_and_skips_bad_rows():
     class Fake:
         def select(self, table, params=None, page=1000):
@@ -74,7 +56,7 @@ def test_taiwan_index_is_read_from_the_projects_own_table_and_skips_bad_rows():
 
 def test_job_list_prefers_official_sources_and_includes_taiwan_index():
     ids = [j[0] for j in macro.build_jobs(D(2026, 1, 1), store=object())]
-    assert "idx_tw" in ids and "idx_tw" not in [i for i, _, _ in macro.INDICES]
+    assert "idx_tw" in ids and "tw_vol" in ids and "tw_vix" not in ids
     assert "idx_tw" not in [j[0] for j in macro.build_jobs(D(2026, 1, 1))]
 
 
@@ -86,22 +68,6 @@ def test_fng_uses_utc_date_value_and_classification_and_skips_bad_rows():
     ], "metadata": {"error": None}}
     assert macro.parse_fng(payload) == [(D(2025, 12, 15), 54.0, "Neutral")]
     assert macro.parse_fng({}) == []
-
-
-def test_taifex_vix_monthly_file_takes_daily_close_and_skips_headers():
-    txt = ("交易日期\t時間(時/分/秒/毫秒)\t臺指選擇權波動率指數\t收盤前1分鐘平均指數\n"
-           "--------\t-------------------\t--------------------\t-------------------\n"
-           "20261211\t13450000\t\t\t42.69\t\t42.69\n"
-           "20261214\t13450000\t\t\t40.10\t\t40.10\n"
-           "20261215\t13450000\t\t\t--\t\t--\n"
-           "20261340\t13450000\t\t\t99\t\t99\n")
-    assert macro.parse_taifex_vix(txt) == [(D(2026, 12, 11), 42.69, None), (D(2026, 12, 14), 40.10, None)]
-    assert macro.parse_taifex_vix("<html>改版了</html>") == []
-
-
-def test_taifex_vix_months_walk_back_across_year_end():
-    assert macro.taifex_vix_months(D(2026, 12, 15), 4) == ["202612", "202611", "202610", "202609"]
-    assert macro.taifex_vix_months(D(2027, 2, 3), 4) == ["202702", "202701", "202612", "202611"]
 
 
 def test_gold_twd_per_qian_uses_latest_fx_within_ten_days():
@@ -187,22 +153,19 @@ def test_status_table_missing_does_not_block_series_writes():
     assert len(st.tables["macro_series"]) == 1
 
 
-def test_first_ok_falls_back_and_names_the_source_used():
-    rows, used = macro._first_ok(("A", _boom("down")), ("B", lambda: [(D(2026, 12, 12), 1.0, None)]))
-    assert used == "B" and rows
-    with pytest.raises(RuntimeError, match="A：down.*B：沒有資料"):
-        macro._first_ok(("A", _boom("down")), ("B", lambda: []))
-
-
-def test_indices_are_only_the_ones_with_a_free_official_source():
-    ids = [i for i, _, _ in macro.INDICES]
-    assert ids == ["idx_us", "idx_jp"] and len(ids) == len(set(ids))
-    assert {s for _, s, _ in macro.INDICES} == {"^GSPC", "^N225"}
-
-
 def test_gold_api_price_uses_the_quote_date_not_the_run_date():
     payload = {"currency": "USD", "name": "Gold", "price": 3705.4499, "symbol": "XAU",
                "updatedAt": "2026-12-12T21:59:58Z", "updatedAtReadable": "..."}
     assert macro.parse_gold_api(payload) == [(D(2026, 12, 12), 3705.4499, None)]  # 週五收盤後；週末重跑仍是同一天
     assert macro.parse_gold_api({"price": "x"}) == []
     assert macro.parse_gold_api({}) == []
+
+
+def test_realised_vol_needs_a_full_window_and_annualises():
+    days = [D(2026, 11, 1) + dt.timedelta(days=i) for i in range(22)]
+    flat = [(d, 100.0, None) for d in days]
+    assert [v for _, v, _ in macro.realised_vol(flat)] == [0.0, 0.0]
+    assert macro.realised_vol(flat[:20]) == []
+    zigzag = [(d, 100.0 * (1.01 if i % 2 else 1.0), None) for i, d in enumerate(days)]
+    got = macro.realised_vol(zigzag)
+    assert got[-1][0] == days[-1] and abs(got[-1][1] - 16.2) < 0.2   # 1% a day is about 16% a year

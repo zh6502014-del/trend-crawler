@@ -18,7 +18,7 @@ TEXT = "\n".join([
     "ACOG　進入主榜",
     "新進前 20 名：AAA（第3名）、2345智邦（第9名）",
     "新的 Reg CF 募資：Acme Inc、NOVA",
-    "市場溫度：台灣 VIX 21.3、VIX 17.0",
+    "市場溫度：台股波動度 21.3、VIX 17.0",
     "https://example.github.io/trend-crawler/",
 ])
 
@@ -45,7 +45,7 @@ def test_card_leads_with_a_summary_and_keeps_every_item():
     card = digest.digest_flex(TEXT, "us")
     t = texts(card)
     assert t[:3] == ["美股每日摘要", "2026-11-06", "1 則提醒成立、自選 2 檔有變化、2 檔新進前 20 名"]
-    for x in ("NRXS 分數>70", "現在 72", "分數 66→74；新亮燈：內部人群買", "進入主榜", "AAA", "第3名", "2345  智邦", "第9名", "Acme Inc", "台灣 VIX", "21.3"):
+    for x in ("NRXS 分數>70", "現在 72", "分數 66→74；新亮燈：內部人群買", "進入主榜", "AAA", "第3名", "2345  智邦", "第9名", "Acme Inc", "台股波動度", "21.3"):
         assert x in t, x
     assert not any("http" in x for x in t) and all(t)
     assert card["altText"].startswith("趨勢爬蟲 2026-11-06") and len(card["altText"]) <= 400

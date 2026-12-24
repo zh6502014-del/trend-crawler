@@ -7,25 +7,26 @@
 
 來源（皆為免費，僅供個人研究；使用條款重點見 README「資料來源與授權」）：
   vix            FRED 官方 API，VIXCLS（CBOE VIX 收盤；需要免費的 FRED_API_KEY）
-  tw_vix         臺灣期貨交易所「前 3 個月每日收盤之臺指選擇權波動率指數」頁面（之後每天累積）
+  tw_vol         台股波動度：加權指數最近 20 個交易日漲跌的年化標準差（%），用已存的收盤價計算。
+                 （台灣 VIX 沒有開放授權版本，2026-12-24 起不再抓取）
   crypto_fng     alternative.me 加密貨幣恐慌貪婪指數（顯示處須標示出處）
   usdtwd         FRED DEXTAUS（聯準會），備援 Yahoo Finance TWD=X
-  idx_us / idx_jp  FRED SP500 / NIKKEI225，備援 Yahoo Finance
+  idx_us / idx_jp  FRED SP500 / NIKKEI225
   idx_tw         專案自己已存的證交所加權指數（tw_price_days），不另外抓
   us_fsi         FRED STLFSI4，聖路易聯儲金融壓力指數（每週）
   tw_* / otc_* / tmf_ls / tx_foreign  台股成交、參與者、當沖、融資、期貨部位、均線比例，見 tw_market.py
-  gold_usd       gold-api.com 免費現貨價（條款允許儲存與商業使用；每天抓一次、自己累積歷史），備援 Yahoo Finance
+  gold_usd       gold-api.com 免費現貨價（條款允許儲存與商業使用；每天抓一次、自己累積歷史）
   gold_twd_qian  由金價與匯率換算：美元/盎司 × 匯率 ÷ 31.1035 × 3.75（理論值，不含銀樓或銀行加價）
 
-Yahoo Finance 的條款限制自動化抓取，yfinance 自己也聲明僅供個人、研究與教育用途，
-所以預設**不啟用**：要把 Repository Variable MACRO_ALLOW_YAHOO 設為 1 才會抓。
+Yahoo Finance 的條款限制自動化抓取，不使用（2026-12-24 移除備援）。
 """
 from __future__ import annotations
 
 import bisect
 import datetime as dt
+import math
 import os
-import re
+import statistics
 import sys
 import time
 
@@ -42,20 +43,13 @@ UA = "Mozilla/5.0 (compatible; trend-crawler/1.0; personal research)"
 FRED_API = "https://api.stlouisfed.org/fred/series/observations"
 ALT_FNG = "https://api.alternative.me/fng/"
 GOLD_API = "https://api.gold-api.com/price/XAU"  # 免金鑰；官方要求同一資產 30 秒內不要重複請求，我們一天只打一次
-TAIFEX_VIX = "https://www.taifex.com.tw/cht/7/vixDaily3MNew"  # 下載頁；資料在每月一個 txt 檔
-TAIFEX_VIX_FILE = "https://www.taifex.com.tw/file/taifex/Dailydownload/vix/log2data/{ym}new.txt"
-TAIFEX_VIX_MONTHS = 4  # 頁面只提供最近約 3 個月；更早的歷史靠每日累積
+VOL_DAYS = 20
 
 # 海外指數只留有免費官方來源（FRED）的。上證、DAX、Nifty 只有 Yahoo 可抓、預設不啟用，已移除。
 # 要加回來：在這裡加一列，並同步 docs/macro.js 的 DEFS 與 SECTIONS。
-INDICES = [
-    ("idx_us", "^GSPC", "美國 S&P 500"),
-    ("idx_jp", "^N225", "日本 日經 225"),
-]
-
 # 超出合理範圍的值視為來源出錯而丟棄，避免畫出一條突刺。
 LIMITS = {
-    "vix": (5, 150), "tw_vix": (5, 150), "crypto_fng": (0, 100),
+    "vix": (5, 150), "tw_vol": (0, 200), "crypto_fng": (0, 100),
     "gold_usd": (100, 20000), "usdtwd": (15, 60), "gold_twd_qian": (1000, 400000),
     "tw_turnover": (100, 100_000), "tw_margin": (50, 20_000), "tmf_ls": (-100, 100), "tx_foreign": (-500_000, 500_000), "us_fsi": (-10, 20),
     **{k: (0, 20_000) for k in ("otc_amt_foreign", "otc_amt_trust", "otc_amt_dealer")},
@@ -64,10 +58,6 @@ LIMITS = {
 INDEX_LIMIT = (1, 10_000_000)
 
 Point = tuple  # (date, value, label|None)
-
-
-def yahoo_allowed() -> bool:
-    return os.getenv("MACRO_ALLOW_YAHOO", "").strip() == "1"
 
 
 def _redact(text: str, params: dict | None) -> str:
@@ -119,34 +109,6 @@ def parse_fng(payload: dict) -> list[Point]:
     return out
 
 
-_VIX_LINE = re.compile(r"^(\d{4})(\d{2})(\d{2})\s+\d+\s+(\d+(?:\.\d+)?)\b")
-
-
-def parse_taifex_vix(text: str) -> list[Point]:
-    """期交所月檔（純文字）：每列「YYYYMMDD、時間、臺指選擇權波動率指數、收盤前 1 分鐘平均」，以 Tab 分隔，
-    前兩列是標題與分隔線。取第一個數字（日收盤指數）。無法解析的列略過。"""
-    out: dict[dt.date, float] = {}
-    for line in text.splitlines():
-        m = _VIX_LINE.match(line.strip())
-        if not m:
-            continue
-        try:
-            out[dt.date(int(m[1]), int(m[2]), int(m[3]))] = float(m[4])
-        except ValueError:
-            continue
-    return [(d, v, None) for d, v in sorted(out.items())]
-
-
-def taifex_vix_months(today: dt.date, n: int = TAIFEX_VIX_MONTHS) -> list[str]:
-    """最近 n 個月的檔名代碼（YYYYMM），由近到遠。"""
-    y, m = today.year, today.month
-    out = []
-    for _ in range(n):
-        out.append(f"{y}{m:02d}")
-        y, m = (y, m - 1) if m > 1 else (y - 1, 12)
-    return out
-
-
 # ── fetchers ────────────────────────────────────────────────────────────────
 def fetch_fred(series: str, since: dt.date) -> list[Point]:
     key = os.getenv("FRED_API_KEY", "").strip()
@@ -175,54 +137,6 @@ def fetch_fng(since: dt.date) -> list[Point]:
     return parse_fng(_get(ALT_FNG, {"limit": 0, "format": "json"}).json())
 
 
-def fetch_taifex_vix(since: dt.date) -> list[Point]:
-    rows: dict[dt.date, Point] = {}
-    for ym in taifex_vix_months(dt.date.today()):
-        try:
-            r = _get(TAIFEX_VIX_FILE.format(ym=ym), tries=2)
-        except RuntimeError:
-            continue  # 該月沒有檔案（例如月初或已超出提供範圍）；其他月份照常
-        for pt in parse_taifex_vix(r.text):
-            rows[pt[0]] = pt
-    return [rows[d] for d in sorted(rows)]
-
-
-def fetch_yahoo(symbol: str, since: dt.date) -> list[Point]:
-    if not yahoo_allowed():
-        raise SourceDisabled("Yahoo Finance 未啟用（條款限制自動化抓取；要用請把 MACRO_ALLOW_YAHOO 設為 1）")
-    import yfinance as yf  # 只在需要時載入，測試與其他來源不必安裝
-
-    df = yf.Ticker(symbol).history(start=since.isoformat(), interval="1d", auto_adjust=False)
-    if df is None or df.empty:
-        raise RuntimeError(f"Yahoo 沒有回傳 {symbol} 的資料")
-    out: list[Point] = []
-    for idx, close in df["Close"].items():
-        try:
-            v = float(close)
-        except (TypeError, ValueError):
-            continue
-        if v == v:  # 排除 NaN
-            out.append((idx.date(), v, None))
-    return out
-
-
-def _first_ok(*fetchers):
-    """依序嘗試備援來源；回傳 (資料, 實際用的來源名稱)。全部沒啟用才丟 SourceDisabled，其餘失敗丟 RuntimeError。"""
-    errors, disabled = [], 0
-    for name, fn in fetchers:
-        try:
-            rows = fn()
-            if rows:
-                return rows, name
-            errors.append(f"{name}：沒有資料")
-        except SourceDisabled as e:
-            disabled += 1
-            errors.append(f"{name}：{e}")
-        except Exception as e:  # noqa: BLE001 - 每個備援都要有機會
-            errors.append(f"{name}：{_redact(str(e), None)}")
-    raise (SourceDisabled if disabled == len(fetchers) else RuntimeError)("；".join(errors))
-
-
 def fetch_tw_index(store, since: dt.date) -> list[Point]:
     """加權指數：專案自己每天存的證交所收盤資料（tw_price_days.bars._TAIEX = [收盤, ...]），不另外抓外部來源。"""
     rows = store.select("tw_price_days", {"select": "day,taiex:bars->_TAIEX", "day": f"gte.{since.isoformat()}", "order": "day.asc"}, page=500)
@@ -236,6 +150,13 @@ def fetch_tw_index(store, since: dt.date) -> list[Point]:
         except (TypeError, ValueError, IndexError, KeyError):
             continue
     return out
+
+
+def realised_vol(rows: list[Point], days: int = VOL_DAYS) -> list[Point]:
+    """年化波動度（%）：最近 `days` 個交易日對數報酬的標準差 × √252。"""
+    rows = sorted(rows)
+    ret = [math.log(b[1] / a[1]) for a, b in zip(rows, rows[1:])]
+    return [(rows[i][0], round(statistics.stdev(ret[i - days:i]) * math.sqrt(252) * 100, 1), None) for i in range(days, len(rows))]
 
 
 # ── 衍生與驗證 ──────────────────────────────────────────────────────────────
@@ -263,28 +184,19 @@ def validate(series_id: str, rows: list[Point], since: dt.date) -> list[Point]:
 
 # ── pipeline ────────────────────────────────────────────────────────────────
 def build_jobs(since: dt.date, store=None):
-    """(series_id, 說明, 取得資料的函式 → (rows, 實際來源))。官方來源在前，Yahoo 只當備援或沒有其他來源時使用。"""
-    yahoo = lambda sym: (f"Yahoo {sym}", lambda: fetch_yahoo(sym, since))  # noqa: E731
+    """(series_id, 說明, 取得資料的函式 → (rows, 實際來源))。只列條款允許自動取得的來源。"""
     jobs = [
         ("vix", "FRED VIXCLS", lambda: (fetch_fred("VIXCLS", since), "FRED VIXCLS")),
         ("us_fsi", "FRED STLFSI4", lambda: (fetch_fred("STLFSI4", since), "FRED STLFSI4（聖路易聯邦準備銀行）")),
-        ("tw_vix", "期交所 TAIWAN VIX", lambda: (fetch_taifex_vix(since), "期交所 TAIWAN VIX")),
         ("crypto_fng", "alternative.me", lambda: (fetch_fng(since), "alternative.me")),
-        ("gold_usd", "gold-api.com", lambda: _first_ok(
-            ("gold-api.com 現貨價", lambda: fetch_gold_api(since)),
-            ("Yahoo GC=F（COMEX 黃金期貨）", lambda: fetch_yahoo("GC=F", since)), yahoo("XAUUSD=X"))),
-        ("usdtwd", "FRED DEXTAUS", lambda: _first_ok(
-            ("FRED DEXTAUS（聯準會）", lambda: fetch_fred("DEXTAUS", since)), yahoo("TWD=X"))),
+        ("gold_usd", "gold-api.com", lambda: (fetch_gold_api(since), "gold-api.com 現貨價")),
+        ("usdtwd", "FRED DEXTAUS", lambda: (fetch_fred("DEXTAUS", since), "FRED DEXTAUS（聯準會）")),
+        ("idx_us", "FRED SP500", lambda: (fetch_fred("SP500", since), "FRED SP500（S&P Dow Jones Indices）")),
+        ("idx_jp", "FRED NIKKEI225", lambda: (fetch_fred("NIKKEI225", since), "FRED NIKKEI225（日本經濟新聞社）")),
     ]
-    fred_first = {"idx_us": ("SP500", "FRED SP500（S&P Dow Jones Indices）"), "idx_jp": ("NIKKEI225", "FRED NIKKEI225（日本經濟新聞社）")}
-    for sid, symbol, name in INDICES:
-        if sid in fred_first:
-            fid, fname = fred_first[sid]
-            jobs.append((sid, fname, (lambda f=fid, n=fname, y=yahoo(symbol): _first_ok((n, lambda: fetch_fred(f, since)), y))))
-        else:
-            jobs.append((sid, f"Yahoo {symbol}", (lambda s_=symbol: (fetch_yahoo(s_, since), f"Yahoo {s_}"))))
     if store is not None:
         jobs.append(("idx_tw", "證交所加權指數（專案已存）", lambda: (fetch_tw_index(store, since), "證交所加權指數（tw_price_days）")))
+        jobs.append(("tw_vol", "本專案計算", lambda: (realised_vol(fetch_tw_index(store, since)), "加權指數收盤價，本專案計算")))
         from .tw_market import TwMarket  # 台股成交與參與者
         jobs += TwMarket(store, utcnow().astimezone(dt.timezone(dt.timedelta(hours=8))).date(), since).jobs()
     return jobs
@@ -359,6 +271,9 @@ def _try_status(fn, *args) -> None:
 
 def main(argv: list[str]) -> int:
     store = MemoryStore() if "--dry-run" in argv else Supabase()
+    if isinstance(store, Supabase):
+        from .tw import save_latest
+        save_latest(store)
     failed = run(store)
     if failed:
         print(f"失敗的序列：{', '.join(failed)}（其餘已寫入）", file=sys.stderr)

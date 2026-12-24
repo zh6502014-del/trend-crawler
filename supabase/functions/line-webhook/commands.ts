@@ -1,12 +1,12 @@
 // What the owner typed → {cmd, …}. Also the words for "did you mean".
 // 市場情緒指標的提醒（數值來自 macro_series，沒有股票代號）
 export const MACRO = { "^VIX": { id: "vix", name: "VIX", alias: "VIX", opts: [">25", ">30"], tw: false },
-  "^TWVIX": { id: "tw_vix", name: "台灣 VIX", alias: "台灣VIX", opts: [">20", ">25"], tw: true },
+  "^TWVOL": { id: "tw_vol", name: "台股波動度", alias: "台股波動", opts: [">40", ">60"], tw: true },
   "^FNG": { id: "crypto_fng", name: "加密貨幣恐慌貪婪", alias: "FNG", opts: ["<25", ">75"], tw: false } };
-const MACRO_ALIAS = "台灣\\s*VIX|台指\\s*VIX|TWVIX|加密貨幣恐慌貪婪|加密恐慌貪婪|恐慌貪婪|FNG|VIX";
+const MACRO_ALIAS = "台股波動度?|TWVOL|加密貨幣恐慌貪婪|加密恐慌貪婪|恐慌貪婪|FNG|VIX";
 export const macroTicker = (s) => {
   const x = String(s).replace(/\s+/g, "").toUpperCase();
-  if (/^(台灣|台指)VIX$|^TWVIX$/.test(x)) return "^TWVIX";
+  if (/^台股波動度?$|^TWVOL$/.test(x)) return "^TWVOL";
   return /VIX$/.test(x) ? "^VIX" : "^FNG";
 };
 export const isMacroTicker = (t) => Object.prototype.hasOwnProperty.call(MACRO, t);
@@ -67,7 +67,7 @@ export function parseCommand(raw) {
   if (nm) return { cmd: "setnotify", tw: nm[2] === "台股", on: nm[1] !== "關閉" };
   if (/^(今日|今天|today)$/.test(low)) return { cmd: "today" };
   if (/^(週報|周報|本週|week|weekly)$/.test(low)) return { cmd: "week" };
-  // 市場情緒提醒：VIX、台灣 VIX、加密貨幣恐慌貪婪（ticker 以 ^ 開頭，metric 固定 level）
+  // 市場情緒提醒：VIX、台股波動度、加密貨幣恐慌貪婪（ticker 以 ^ 開頭，metric 固定 level）
   let m = t.match(new RegExp(`^(刪提醒|刪除提醒|取消提醒)\\s*(${MACRO_ALIAS})$`, "i"));
   if (m) return { cmd: "delalert", ticker: macroTicker(m[2]) };
   m = t.match(new RegExp(`^(提醒|alert)\\s*(${MACRO_ALIAS})\\s*(?:讀數|level)?\\s*(>=|<=|>|<)\\s*(\\d+(?:\\.\\d+)?)$`, "i"));

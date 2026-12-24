@@ -91,7 +91,7 @@ test('flow cards never call the remainder retail and state the direction as an e
 
 test('the reading panel states both markets, names a narrow rally, and refuses to judge heat without history', () => {
   const t = load(); const n = (k, v) => rows(Array(k).fill(v));
-  const base = { vix: n(30, 17.4), tw_vix: rows([...Array(50).fill(25), 39]), tw_breadth: n(30, 23), idx_tw: rows([...Array(59).fill(100), 90]), tw_turnover: n(17, 7000), tw_margin: n(2, 850), otc_daytrade: n(17, 50) };
+  const base = { vix: n(30, 17.4), tw_vol: rows([...Array(50).fill(25), 44.2]), tw_breadth: n(30, 23), idx_tw: rows([...Array(59).fill(100), 90]), tw_turnover: n(17, 7000), tw_margin: n(2, 850), otc_daytrade: n(17, 50) };
   const get = (s) => Object.fromEntries(t.readings(s).map((x) => [x.id, x]));
   const r = get(base);
   assert.equal(r.stress.a, '美股正常、台股緊張'); assert.equal(r.stress.tone, 'bad');

@@ -14,7 +14,7 @@ TODAY = D(2026, 10, 19)
 
 def _macro_rows():
     return [{"series_id": "vix", "as_of": "2026-10-16", "value": 31.2, "label": None},
-            {"series_id": "tw_vix", "as_of": "2026-10-19", "value": 22.46, "label": None},
+            {"series_id": "tw_vol", "as_of": "2026-10-19", "value": 22.46, "label": None},
             {"series_id": "usdtwd", "as_of": "2026-10-19", "value": 32.123, "label": None},
             {"series_id": "crypto_fng", "as_of": "2026-10-18", "value": 54, "label": "Neutral"},
             {"series_id": "vix", "as_of": "2026-09-01", "value": 99.0, "label": None}]  # 過舊，不能被用到
@@ -29,7 +29,7 @@ def test_macro_lines_per_market_and_only_fresh_values():
     assert latest["vix"][1] == 31.2
     both = digest.macro_lines(latest, "both")
     assert both["us"] == "市場溫度：VIX 31.2、加密貨幣恐慌貪婪 54（中立）"
-    assert both["tw"] == "市場溫度：台灣 VIX 22.5、VIX 31.2、美元兌台幣 32.12"
+    assert both["tw"] == "市場溫度：台股波動度 22.5、VIX 31.2、美元兌台幣 32.12"
     assert "tw" not in digest.macro_lines(latest, "us") and "us" not in digest.macro_lines(latest, "tw")
 
 
@@ -48,8 +48,8 @@ def test_temperature_line_never_triggers_a_send_alone():
 def test_temperature_line_is_added_to_each_market_section():
     msg = digest.compose([], [], {}, [], "2026-10-19", ["AAA　分數 1→9"], None,
                          {"as_of": "2026-10-19", "lines": ["2330　分數 70→82"]},
-                         {"us": "市場溫度：VIX 20.0", "tw": "市場溫度：台灣 VIX 22.5"})
-    assert msg.index("【美股】") < msg.index("市場溫度：VIX 20.0") < msg.index("【台股 2026-10-19】") < msg.index("市場溫度：台灣 VIX 22.5")
+                         {"us": "市場溫度：VIX 20.0", "tw": "市場溫度：台股波動度 22.5"})
+    assert msg.index("【美股】") < msg.index("市場溫度：VIX 20.0") < msg.index("【台股 2026-10-19】") < msg.index("市場溫度：台股波動度 22.5")
 
 
 def test_macro_alert_text_and_check():
@@ -67,7 +67,7 @@ def _store(extra=None):
         "smart_money": [], "fundraises": [],
         "user_watch": [{"ticker": "AAA"}],
         "user_alerts": [{"id": 7, "ticker": "^VIX", "metric": "level", "op": ">", "value": 30},
-                        {"id": 8, "ticker": "^TWVIX", "metric": "level", "op": ">", "value": 20}],
+                        {"id": 8, "ticker": "^TWVOL", "metric": "level", "op": ">", "value": 20}],
         "tw_scores": _tw_rows("2026-10-19", {"2330": 1}, {"2330": 82}) + _tw_rows("2026-10-16", {"2330": 3, "2454": 1}, {"2330": 70, "2454": 85}),
         "tw_entities": [{"ticker": "2330", "name": "台積電"}],
         "macro_series": _macro_rows(),
@@ -91,8 +91,8 @@ def test_run_digest_fires_macro_alerts_by_market_and_adds_the_line(monkeypatch):
     out, sent = _run(monkeypatch, st, "both")
     assert out["sent"] and len(sent) == 1
     msg = sent[0]
-    assert "VIX 讀數>30（現在 31）" in msg and "台灣 VIX 讀數>20（現在 22）" in msg
-    assert "市場溫度：VIX 31.2" in msg and "市場溫度：台灣 VIX 22.5" in msg
+    assert "VIX 讀數>30（現在 31）" in msg and "台股波動度 讀數>20（現在 22）" in msg
+    assert "市場溫度：VIX 31.2" in msg and "市場溫度：台股波動度 22.5" in msg
     assert sorted(u[1]["id"] for u in st.updates) == [7, 8]          # 兩個提醒都解除
 
 
@@ -100,7 +100,7 @@ def test_us_digest_does_not_fire_the_taiwan_vix_alert(monkeypatch):
     st = _store()
     out, sent = _run(monkeypatch, st, "us")
     assert out["sent"]
-    assert "VIX 讀數>30" in sent[0] and "台灣 VIX 讀數" not in sent[0]
+    assert "VIX 讀數>30" in sent[0] and "台股波動度 讀數" not in sent[0]
     assert [u[1]["id"] for u in st.updates] == [7]
 
 

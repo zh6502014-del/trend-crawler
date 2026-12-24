@@ -194,55 +194,6 @@ def write_result(name: str, result: dict) -> None:
 
 # ── Taiwan ──────────────────────────────────────────────────────────────────
 
-MOPS = "https://mopsov.twse.com.tw/nas/t21/{k}/t21sc03_{y}_{m}_0.html"
-_TD = re.compile(r"<td[^>]*>(.*?)</td>", re.S | re.I)
-_TR = re.compile(r"<tr[^>]*>(.*?)</tr>", re.S | re.I)
-
-
-def _n(s: str):
-    s = re.sub(r"<[^>]+>|&nbsp;|,|\s", "", s)
-    try:
-        return float(s)
-    except ValueError:
-        return None
-
-
-def parse_mops_month(html: str) -> dict:
-    """{code: (this_month_revenue (thousand TWD), same_month_last_year)} from a MOPS monthly-revenue page."""
-    out = {}
-    for tr in _TR.findall(html):
-        tds = _TD.findall(tr)
-        if len(tds) < 5:
-            continue
-        code = re.sub(r"<[^>]+>|&nbsp;|\s", "", tds[0])
-        if not re.match(r"^[1-9]\d{3}$", code):
-            continue
-        cur, ly = _n(tds[2]), _n(tds[4])
-        if cur is not None:
-            out[code] = (cur, ly)
-    return out
-
-
-def fetch_mops_month(year: int, month: int, session=None) -> dict:
-    s = session or requests
-    out = {}
-    for k in ("sii", "otc"):
-        url = MOPS.format(k=k, y=year - 1911, m=month)
-        for attempt in range(3):
-            try:
-                r = s.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=60)
-                if r.status_code == 200:
-                    out.update(parse_mops_month(r.content.decode("big5hkscs", "replace")))
-                    break
-                if r.status_code == 404:
-                    break
-            except requests.RequestException:
-                pass
-            time.sleep(3 * (attempt + 1))
-        time.sleep(1.5)
-    return out
-
-
 def near_high(price: pd.DataFrame, code: str, dates: list[dt.date], d: dt.date) -> float:
     """Close / highest month-end close of the last 13 month-ends (today included). 1.0 = at the high.
     An approximation of the 52-week high: month-end closes only, so nothing extra has to be downloaded."""
@@ -306,46 +257,10 @@ def tw_panel(rev: dict, bars: dict, shares: dict, dates: list[dt.date]) -> tuple
 
 
 def run_tw() -> int:
-    from . import tw
-
-    s = requests.Session()
-    dates = month_ends(dt.date(2021, 1, 1), dt.date.today().replace(day=1) - dt.timedelta(days=1))
-    bars: dict = {}
-    real_dates = []
-    for d in dates:           # last trading day on or before the month-end
-        for back in range(0, 6):
-            day = d - dt.timedelta(days=back)
-            if day.weekday() >= 5:
-                continue
-            try:
-                b = tw.fetch_day(day, s)
-            except Exception as e:  # noqa: BLE001
-                print(f"  {day}: {str(e)[:80]}")
-                b = None
-            if b:
-                bars[d] = b           # keyed by the month-end label
-                real_dates.append(d)
-                break
-    print(f"tw prices: {len(bars)}/{len(dates)} month-ends")
-    ym = sorted({(d.year + (d.month - k - 1) // 12, (d.month - k - 1) % 12 + 1) for d in dates for k in range(0, 14)})
-    rev = {}
-    for y, m in ym:
-        rev[(y, m)] = fetch_mops_month(y, m, s)
-        print(f"  revenue {y}-{m:02d}: {len(rev[(y, m)])} companies")
-    _, shares_map, _ = tw.load_fundamentals(s)
-    panel, price = tw_panel(rev, bars, shares_map, real_dates)
-    panel = attach_forward(panel, price, real_dates)
-    panel = pd.concat([add_candidates(add_factors(g)) for _, g in panel.groupby("date")])
-    write_result("tw_candidates", {"market": "tw", "registered": "HYPOTHESES.md (2026-12-24)", "summary": evaluate_candidates(panel),
-                                   "limits": ["universe = companies listed today (survivorship bias)",
-                                              "12-month high uses month-end closes, not adjusted for dividends, splits or capital reductions",
-                                              "trades at the month-end close, no slippage"]})
-    result = {"market": "tw", "dates": [str(d) for d in real_dates], "rows": int(len(panel)),
-              "summary": evaluate(panel),
-              "limits": ["universe = companies listed today (survivorship bias)", "prices are not adjusted for dividends",
-                         "market cap uses today's share count", "overlapping windows; months are not independent"]}
-    write_result("tw_valuation", result)
-    return 0
+    """Retired 2026-12-24: it needed years of daily quotes and revenue from the TWSE and MOPS websites, whose terms do not
+    allow automated downloads, and the open data only holds the latest period. Results on file stay in backtest/results/."""
+    print("The Taiwan backtest is retired: no openly licensed source has the history it needs.")
+    return 1
 
 
 # ── United States ───────────────────────────────────────────────────────────

@@ -44,24 +44,6 @@ def test_zero_base_unknown_stale_and_future_data():
     assert rev.shift(dt.date(2026, 1, 1), -1) == dt.date(2025, 12, 1)
 
 
-def test_fetch_failure_retries_next_run_and_preserves_cached_exchange(monkeypatch):
-    st = MemoryStore()
-    st.upsert('tw_revenue_months', [{'exchange':'TWSE', 'ym':'2026-09-01', 'fetched_at':'2026-10-18', 'bars':{'1234':[120,100]}}], 'exchange,ym')
-    monkeypatch.setattr(rev, 'MONTHS', 1)
-    monkeypatch.setattr(rev.time, 'sleep', lambda _: None)
-    calls = []
-    def failed(day, exchange, session):
-        calls.append(exchange)
-        raise ValueError('invalid response')
-    monkeypatch.setattr(rev, 'fetch_month', failed)
-    for _ in range(2):
-        h, status = rev.load_history(st, pd.DataFrame(), TODAY)
-        assert status['status'] == 'partial'
-        assert h[('TWSE', '2026-09-01')]['bars']['1234'] == [120,100]
-    assert calls == ['TPEx', 'TPEx']
-    assert len(st.select('tw_revenue_months')) == 1
-
-
 def test_no_legacy_proxy_can_enter_main_board():
     px = pd.DataFrame([{'price':50, 'dollar_vol':20e6, 'rs_6m':0, 'shares_issued':5e8}], index=['1234'])
     raw = pd.DataFrame([{'rev_yoy':.3, 'rev_cum_yoy':.4, 'ym':'11509', 'exchange':'TWSE'}], index=['1234'])
@@ -76,13 +58,24 @@ def test_no_legacy_proxy_can_enter_main_board():
     assert result.loc['1234','rev_streak'] == 6
 
 
-def test_latest_official_feed_overlays_only_known_amounts(monkeypatch):
+def test_feed_is_added_to_the_stored_months_and_only_changes_are_saved():
     st = MemoryStore()
-    monkeypatch.setattr(rev, 'MONTHS', 1)
-    monkeypatch.setattr(rev.time, 'sleep', lambda _: None)
-    monkeypatch.setattr(rev, 'fetch_month', lambda *args: {'1234':[120,100]})
-    raw = pd.DataFrame([{'exchange':'TWSE','ym':'11509','rev_month':150.,'rev_prior':100.}], index=['1234'])
+    st.upsert('tw_revenue_months', [{'exchange': 'TWSE', 'ym': '2026-09-01', 'fetched_at': '2026-10-18', 'bars': {'1234': [120, 100], '5678': [9, 8]}}], 'exchange,ym')
+    raw = pd.DataFrame([{'exchange': 'TWSE', 'ym': '11509', 'rev_month': 150., 'rev_prior': 100.},
+                        {'exchange': 'TPEx', 'ym': '11509', 'rev_month': 7., 'rev_prior': 5.},
+                        {'exchange': 'TPEx', 'ym': '11509', 'rev_month': 7., 'rev_prior': None}], index=['1234', '6488', '9999'])
     h, status = rev.load_history(st, raw, TODAY)
-    assert h[('TWSE','2026-09-01')]['bars']['1234'] == [150,100]
-    assert h[('TPEx','2026-09-01')]['bars']['1234'] == [120,100]
-    assert status['status'] == 'ok'
+    assert h[('TWSE', '2026-09-01')]['bars'] == {'1234': [150, 100], '5678': [9, 8]}
+    assert h[('TPEx', '2026-09-01')]['bars'] == {'6488': [7, 5]}
+    assert status == {'updated_months': 2, 'failed': [], 'status': 'ok'}
+    assert len(st.select('tw_revenue_months')) == 2
+    assert rev.load_history(st, raw, TODAY)[1]['updated_months'] == 0
+
+
+def test_a_failed_save_is_reported_but_the_month_is_still_scored():
+    class Down(MemoryStore):
+        def upsert(self, *a, **k):
+            raise RuntimeError('down')
+    raw = pd.DataFrame([{'exchange': 'TWSE', 'ym': '11509', 'rev_month': 150., 'rev_prior': 100.}], index=['1234'])
+    h, status = rev.load_history(Down(), raw, TODAY)
+    assert status['status'] == 'partial' and h[('TWSE', '2026-09-01')]['bars']['1234'] == [150, 100]

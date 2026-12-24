@@ -1,7 +1,9 @@
 """Taiwan market (TWSE listed + TPEx OTC) – same idea as the US pipeline, official free data only.
 
 Sources (all public open data, JSON):
-  * per-date closing quotes of every stock: TWSE MI_INDEX and TPEx afterTrading/otc (also gives index level / shares issued)
+  * closing quotes: TWSE OpenAPI STOCK_DAY_ALL + index level from FMTQIK (openly licensed; latest session only, published
+    the NEXT morning), and the TPEx open-data CSV (data.gov.tw 11370, also latest only; gives shares issued)
+    Only openly licensed files are fetched. The TWSE website's terms (clause 6) forbid automated downloads.
   * monthly revenue incl. YoY %: TWSE t187ap05_L, TPEx mopsfin_t187ap05_O
   * shares issued / industry: TWSE t187ap03_L, TPEx mopsfin_t187ap03_O
 Nothing here touches the US tables: everything is stored in tw_* tables.
@@ -17,6 +19,7 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import json
+import os
 import re
 import time
 
@@ -28,17 +31,17 @@ from . import config as cfg
 from . import score
 
 TWD_PER_USD = 32.0
-TWSE_DAY = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={d}&type=ALLBUT0999&response=json"
-TPEX_DAY = "https://www.tpex.org.tw/www/zh-tw/afterTrading/otc?date={d}&type=EW&response=json"
+TWSE_DAY = ["https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL"]
+TWSE_INDEX = ["https://openapi.twse.com.tw/v1/exchangeReport/FMTQIK"]
+TPEX_DAY = "https://www.tpex.org.tw/web/stock/aftertrading/DAILY_CLOSE_quotes/stk_quote_result.php?l=zh-tw&o=data"   # data.gov.tw 11370
 TWSE_REV = ["https://openapi.twse.com.tw/v1/opendata/t187ap05_L"]
 TPEX_REV = ["https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap05_O", "https://openapi.tpex.org.tw/v1/mopsfin_t187ap05_O"]
 TWSE_CO = ["https://openapi.twse.com.tw/v1/opendata/t187ap03_L"]
 TPEX_CO = ["https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O"]
-INDEX_NAME = "發行量加權股價指數"
 BENCH = "_TAIEX"
 HISTORY_DAYS = 215
 INST_COLS = ("inst_5d", "inst_20d", "foreign_20d", "trust_20d", "pledge_ratio")
-PAUSE = 3.2           # TWSE throttles to roughly 3 requests per 5 seconds
+PAUSE = 3.2           # be gentle with the exchanges
 UA = {"User-Agent": "Mozilla/5.0 (trend-crawler personal research)", "Accept": "application/json"}
 CODE_OK = re.compile(r"^[1-9]\d{3}$")   # ordinary stocks: 4 digits (ETFs 00xx..., warrants 6 digits, etc. are excluded)
 
@@ -82,7 +85,7 @@ def _num(v):
 
 # ── fetching ────────────────────────────────────────────────────────────────
 
-def _get(url, session=None, tries: int = 4):
+def _get(url, session=None, tries: int = 4, encodings=("utf-8",)):
     """url may be a list of mirrors: each is tried in turn, `tries` rounds in total."""
     s = session or requests
     urls = [url] if isinstance(url, str) else list(url)
@@ -92,7 +95,12 @@ def _get(url, session=None, tries: int = 4):
             try:
                 r = s.get(u, headers=UA, timeout=60)
                 if r.status_code == 200:
-                    return r.content.decode("utf-8", "replace")
+                    for enc in encodings[:-1]:
+                        try:
+                            return r.content.decode(enc)
+                        except UnicodeDecodeError:
+                            continue
+                    return r.content.decode(encodings[-1], "replace")
                 last = RuntimeError(f"HTTP {r.status_code}")
             except requests.RequestException as e:  # includes dropped connections and DNS hiccups
                 last = e
@@ -132,88 +140,106 @@ def _cols(fields: list[str]) -> dict:
     return {re.sub(r"<[^>]+>|\s", "", f): i for i, f in enumerate(fields)}
 
 
-def parse_twse_day(payload: dict) -> dict | None:
-    """-> {code: [close, shares_traded, value_twd, None], BENCH: [index_close,0,0,None]}; None on holidays."""
-    if not isinstance(payload, dict) or payload.get("stat") != "OK":
-        return None
+def roc_date(s) -> dt.date:
+    """'1151223' -> 2026-12-23"""
+    t = re.sub(r"\D", "", str(s))
+    return dt.date(int(t[:-4]) + 1911, int(t[-4:-2]), int(t[-2:]))
+
+
+def parse_twse_day(quotes: list[dict], index: list[dict]) -> tuple[dt.date, dict]:
+    """OpenAPI STOCK_DAY_ALL + FMTQIK -> (session date, {code: [close, shares_traded, value_twd, None], BENCH: [index,0,0,None]})."""
+    dates = {str(r.get("Date")) for r in quotes if r.get("Date")}
+    if len(dates) != 1:
+        raise RuntimeError(f"TWSE quotes carry {len(dates)} dates, expected one")
+    day = roc_date(dates.pop())
     out: dict = {}
-    for t in payload.get("tables") or []:
-        title, f, data = t.get("title") or "", t.get("fields") or [], t.get("data") or []
-        c = _cols(f)
-        if "每日收盤行情" in title and "證券代號" in c and "收盤價" in c:
-            for r in data:
-                code = str(r[c["證券代號"]]).strip()
-                close = _num(r[c["收盤價"]])
-                if CODE_OK.match(code) and close:
-                    out[code] = [close, _num(r[c["成交股數"]]) or 0, _num(r[c["成交金額"]]) or 0, None]
-        elif c.get("指數") == 0 and "收盤指數" in c:
-            for r in data:
-                if str(r[0]).strip() == INDEX_NAME and _num(r[c["收盤指數"]]):
-                    out[BENCH] = [_num(r[c["收盤指數"]]), 0, 0, None]
-    return out if any(k != BENCH for k in out) else None
+    for r in quotes:
+        code, close = str(r.get("Code", "")).strip(), _num(r.get("ClosingPrice"))
+        if CODE_OK.match(code) and close:
+            out[code] = [close, _num(r.get("TradeVolume")) or 0, _num(r.get("TradeValue")) or 0, None]
+    level = next((_num(r.get("TAIEX")) for r in index if r.get("Date") and roc_date(r["Date"]) == day), None)
+    if not out or not level:
+        raise RuntimeError(f"TWSE open data incomplete for {day} ({len(out)} quotes, index {level})")
+    out[BENCH] = [level, 0, 0, None]
+    return day, out
 
 
-def parse_tpex_day(payload: dict) -> dict | None:
-    """-> {code: [close, shares_traded, value_twd, shares_issued]}; None on holidays."""
-    if not isinstance(payload, dict) or str(payload.get("stat", "ok")).lower() != "ok":
-        return None
+def parse_tpex_day(text: str) -> tuple[dt.date, dict]:
+    """TPEx open-data CSV -> (session date, {code: [close, shares_traded, value_twd, shares_issued]})."""
+    from .tw_market import _date, _rows
+    rows = _rows(text, "代號")
+    dates = {r["資料日期"] for r in rows if r.get("資料日期")}
+    if len(dates) != 1:
+        raise RuntimeError(f"TPEx quotes carry {len(dates)} dates, expected one")
     out: dict = {}
-    for t in payload.get("tables") or []:
-        c = _cols(t.get("fields") or [])
-        if "代號" in c and "收盤" in c and "成交股數" in c:
-            for r in t.get("data") or []:
-                code = str(r[c["代號"]]).strip()
-                close = _num(r[c["收盤"]])
-                if CODE_OK.match(code) and close:
-                    out[code] = [close, _num(r[c["成交股數"]]) or 0, _num(r[c["成交金額(元)"]]) or 0,
-                                 _num(r[c["發行股數"]]) if "發行股數" in c else None]
-    return out or None
+    for r in rows:
+        close = _num(r["收盤"])
+        if CODE_OK.match(r["代號"]) and close:
+            out[r["代號"]] = [close, _num(r["成交股數"]) or 0, _num(r["成交金額"]) or 0, _num(r["發行股數"])]
+    if not out:
+        raise RuntimeError("TPEx quotes are empty")
+    return _date(dates.pop()), out
 
 
-def fetch_day(day: dt.date, session=None) -> dict | None:
-    """Both markets for one date, merged. None if the exchange was closed."""
-    a = parse_twse_day(json.loads(_get(TWSE_DAY.format(d=day.strftime("%Y%m%d")), session)))
-    time.sleep(PAUSE)
-    b = parse_tpex_day(json.loads(_get(TPEX_DAY.format(d=day.strftime("%Y/%m/%d")), session)))
-    time.sleep(PAUSE)
-    if a is None and b is None:
-        return None
-    if a is None or b is None:   # one market is late: retry on the next run instead of caching half a day
-        raise RuntimeError(f"{'TWSE' if a is None else 'TPEx'} has no data yet for this day")
-    return {**b, **a}
+def fetch_tpex(session=None) -> tuple[dt.date, dict]:
+    return parse_tpex_day(_get(TPEX_DAY, session, encodings=("utf-8-sig", "cp950")))
+
+
+def fetch_twse(session=None) -> tuple[dt.date, dict]:
+    return parse_twse_day(load_json_list(_get(TWSE_DAY, session)), load_json_list(_get(TWSE_INDEX, session)))
 
 
 # ── price cache + metrics ───────────────────────────────────────────────────
 
-def load_prices(store, today: dt.date | None = None, max_new_days: int = 260, session=None):
-    """Fetch the missing trading days (cached in tw_price_days). Returns {day: bars}."""
+def load_prices(store, today: dt.date | None = None, session=None):
+    """Stored sessions plus the newest one from the open data. Returns {day: bars}, complete sessions only.
+
+    Both files only hold their latest session, and TPEx publishes hours before TWSE does. So the TPEx half is stored under its
+    own date as soon as it is seen, and TWSE joins it when it reaches that date. BENCH in the bars = both halves are in.
+    A session nobody fetched in time cannot be filled in later."""
     today = today or dt.date.today()
     lo = today - dt.timedelta(days=HISTORY_DAYS)
     have: dict[dt.date, dict] = {}
-    try:
-        for r in store.select("tw_price_days", {"select": "day,bars", "day": f"gte.{lo.isoformat()}"}, page=10):
-            have[dt.date.fromisoformat(str(r["day"])[:10])] = r["bars"] or {}
+    for r in store.select("tw_price_days", {"select": "day,bars", "day": f"gte.{lo.isoformat()}"}, page=10):
+        have[dt.date.fromisoformat(str(r["day"])[:10])] = r["bars"] or {}
+
+    def save(day, bars):
+        store.upsert("tw_price_days", [{"day": day.isoformat(), "bars": bars}], on_conflict="day")
+        have[day] = bars
+
+    added = None
+    try:   # score what is stored when a source is down; the next run tries again
+        day, otc = fetch_tpex(session)
+        if not have.get(day):
+            save(day, otc)
     except Exception as e:  # noqa: BLE001
-        print(f"  tw price cache unavailable ({str(e)[:100]})")
-    days = [lo + dt.timedelta(days=i) for i in range((today - lo).days + 1)]
-    todo = [d for d in days if d.weekday() < 5 and d not in have][-max_new_days:]
-    fetched = 0
-    for d in reversed(todo):          # newest first, so a time-out still leaves the recent days
-        try:
-            bars = fetch_day(d, session)
-        except Exception as e:  # noqa: BLE001
-            print(f"  tw {d}: {str(e)[:100]}")
-            continue
-        if not bars and (today - d).days <= 1:   # not published yet looks the same as a holiday: ask again next run
-            continue
-        have[d] = bars or {}
-        fetched += 1
-        try:
-            store.upsert("tw_price_days", [{"day": d.isoformat(), "bars": bars or {}}], on_conflict="day")
-        except Exception as e:  # noqa: BLE001
-            print(f"  tw could not cache {d}: {str(e)[:100]}")
-    print(f"  tw prices: {fetched} days fetched, {sum(1 for v in have.values() if v)} trading days available")
-    return {d: b for d, b in have.items() if b}
+        print(f"::warning title=TPEx prices::{str(e)[:150]}")
+    try:
+        day, listed = fetch_twse(session)
+        if BENCH in have.get(day, {}):
+            pass
+        elif have.get(day):
+            save(day, {**have[day], **listed})
+            added = day
+        else:
+            print(f"::warning title=Taiwan prices::No TPEx quotes stored for {day}; that session is left out")
+    except Exception as e:  # noqa: BLE001
+        print(f"::warning title=TWSE prices::{str(e)[:150]}")
+    full = {d: b for d, b in have.items() if BENCH in b}
+    print(f"  tw prices: {added or 'no new session'}, {len(full)} trading days available")
+    return full
+
+
+def save_latest(store) -> None:
+    """Keep today's open-data files (quotes and OTC flows). The nightly macro run calls this, because TPEx replaces its file every
+    afternoon and the Taiwan crawl may start after that. Never fatal."""
+    try:
+        from . import tw_inst
+        days = sorted(load_prices(store))
+        if days:
+            tw_inst.load_inst(store, days)
+    except Exception as e:  # noqa: BLE001
+        print(f"::warning title=Taiwan prices::Nightly copy skipped: {str(e)[:150]}")
 
 
 def price_frame(history: dict) -> pd.DataFrame:
@@ -414,6 +440,8 @@ def run_tw(store, today: dt.date | None = None) -> dict:
     px = price_frame(hist)
     as_of = px.attrs["as_of"]
     stats.update(priced=len(px), as_of=as_of.isoformat(), days=len(hist))
+    from .schedule_guard import tw_done
+    stats["fresh"] = not tw_done(store, as_of)   # is this session's board new?
     revdf, shares, _ = load_fundamentals()
     from . import tw_revenue
     revenue_history, stats["revenue_history"] = tw_revenue.load_history(store, revdf, today)
@@ -467,12 +495,14 @@ def run_tw(store, today: dt.date | None = None) -> dict:
 
 def main() -> int:
     """python -m crawler.tw   (needs SUPABASE_URL and SUPABASE_SERVICE_KEY)"""
-    import sys
     import traceback
 
     from .store import Supabase
     try:
         stats = run_tw(Supabase())
+        if os.getenv("GITHUB_OUTPUT"):   # the workflow only sends the digest when there is a new session to report
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+                fh.write(f"fresh={'true' if stats.get('fresh') else 'false'}\n")
         print(json.dumps(stats, ensure_ascii=False))
         return 1 if stats.get("revenue_history", {}).get("failed") else 0
     except Exception:  # noqa: BLE001

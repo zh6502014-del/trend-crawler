@@ -26,7 +26,7 @@ export function smartCard(r) {
 /** 法人 for one Taiwan stock. */
 export function flowsLead(r) {
   const a = r.inst_5d, b = r.inst_20d;
-  if (b == null) return "還沒有法人買賣超資料";
+  if (b == null) return "沒有法人買賣超資料（只提供上櫃股）";
   if (a != null && a * b < 0) return a > 0 ? "近 5 日由賣轉買" : "近 5 日由買轉賣";
   return Math.abs(b) < 0.005 ? "法人近 20 日幾乎沒有動作" : `法人近 20 日${b > 0 ? "買超" : "賣超"}`;
 }
@@ -39,7 +39,7 @@ export function flowsCard(r) {
     r.as_of && dateLine(r.as_of, true), note(NOT_SCORED + "。", { margin: "sm" })] }));
 }
 export function flowsListCard(rows) {
-  return card("台股法人買超", page({ title: "台股法人買超", sub: `主榜 · 三大法人 20 日買超佔成交量 · ${NOT_SCORED}`, body: [
+  return card("台股法人買超", page({ title: "台股法人買超", sub: `上櫃主榜 · 三大法人 20 日買超佔成交量 · ${NOT_SCORED}`, body: [
     ...rows.map((r) => row({ title: nameOf(r, 8), sub: `外資 ${spct(r.foreign_20d)} · 投信 ${spct(r.trust_20d)}`, value: spct(r.inst_20d), color: toneOf(r.inst_20d), tap: r.ticker })),
     dateLine(rows[0].as_of, true)] }));
 }

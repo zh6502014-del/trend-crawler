@@ -4,35 +4,6 @@ import pandas as pd
 import pytest
 
 
-def _twse_payload(rows, index=46969.87):
-    return {"stat": "OK", "tables": [
-        {"title": "115年10月15日 價格指數(臺灣證券交易所)", "fields": ["指數", "收盤指數", "漲跌(+/-)", "漲跌點數", "漲跌百分比(%)", "特殊處理註記"],
-         "data": [["發行量加權股價指數", f"{index:,.2f}", "<p>-</p>", "1.0", "-3.4", ""]]},
-        {"title": "115年10月15日 每日收盤行情(全部(不含權證、牛熊證、可展延牛熊證))",
-         "fields": ["證券代號", "證券名稱", "成交股數", "成交筆數", "成交金額", "開盤價", "最高價", "最低價", "收盤價", "漲跌(+/-)", "漲跌價差"],
-         "data": rows}]}
-
-
-def test_parse_twse_day_filters_codes_and_reads_index():
-    from crawler import tw
-    p = _twse_payload([["2330", "台積電", "1,000", "10", "1,200,000", "1", "1", "1", "1,200.00", "", ""],
-                       ["0050", "ETF", "1", "1", "1", "1", "1", "1", "50.00", "", ""],
-                       ["1101", "台泥", "5", "1", "5", "1", "1", "1", "--", "", ""]])
-    out = tw.parse_twse_day(p)
-    assert set(out) == {"2330", tw.BENCH} and out["2330"][0] == 1200.0 and out["2330"][2] == 1_200_000
-    assert abs(out[tw.BENCH][0] - 46969.87) < 1e-6
-    assert tw.parse_twse_day({"stat": "很抱歉，沒有符合條件的資料!", "tables": []}) is None
-
-
-def test_parse_tpex_day():
-    from crawler import tw
-    p = {"tables": [{"fields": ["代號", "名稱", "收盤 ", "漲跌", "成交股數  ", " 成交金額(元)", "發行股數 "],
-                     "data": [["1240", "茂生農經", "92.5", "+1", "100,000", "9,250,000", "46,443,992"], ["00679B", "ETF", "25", "0", "1", "1", "1"]]}]}
-    out = tw.parse_tpex_day(p)
-    assert list(out) == ["1240"] and out["1240"] == [92.5, 100000, 9250000, 46443992]
-    assert tw.parse_tpex_day({"tables": []}) is None
-
-
 def test_revenue_and_shares_parsing():
     from crawler import tw
     rows = [{"出表日期": "1151015", "資料年月": "11509", "公司代號": "1101", "公司名稱": "台泥", "產業別": "水泥工業",
@@ -151,26 +122,22 @@ def test_report_uses_taiex_benchmark():
 
 def test_institutional_parsers_and_flags():
     from crawler import tw_inst
-    t86 = {"stat": "OK", "fields": ["證券代號", "證券名稱", "外陸資買賣超股數(不含外資自營商)", "外資自營商買賣超股數", "投信買賣超股數", "三大法人買賣超股數"],
-           "data": [["2330", "台積電", "1,000", "-200", "300", "1,100"], ["00919", "ETF", "1", "1", "1", "3"]]}
-    assert tw_inst.parse_twse_t86(t86) == {"2330": [800.0, 300.0, 1100.0]}
-    assert tw_inst.parse_twse_t86({"stat": "很抱歉，沒有符合條件的資料!"}) is None
-    f = ["代號", "名稱"] + ["買進股數", "賣出股數", "買賣超股數"] * 7 + ["三大法人買賣超股數合計"]
-    row = ["6654", "天正"] + [0] * 22
-    row[10], row[13], row[23] = "5,000", "-100", "4,900"
-    assert tw_inst.parse_tpex_insti({"tables": [{"fields": f, "data": [row]}]}) == {"6654": [5000.0, -100.0, 4900.0]}
+    text = ("上櫃股票三大法人買賣明細\n資料日期,代號,名稱,外資及陸資買賣超股數,投信買賣超股數,三大法人買賣超股數合計\n"
+            '1151223,6654,天正,"5,000",-100,"4,900"\n1151223,00679B,ETF,1,1,1\n')
+    assert tw_inst.parse_tpex_insti(text) == (dt.date(2026, 12, 23), {"6654": [5000.0, -100.0, 4900.0]})
     # pledge ratio is summed over the directors of one company
     rows = [{"公司代號": "1101", "目前持股": "1000", "設質股數": "100"}, {"公司代號": "1101", "目前持股": "1000", "設質股數": "500"},
             {"公司代號": "ABCD", "目前持股": "1", "設質股數": "1"}]
     assert tw_inst.parse_pledge(rows) == {"1101": 0.3}
     assert tw_inst.parse_transfers([{"公司代號": "6534", "預定轉讓總股數-自有持股": "2000000"}, {"公司代號": "", "預定轉讓總股數-自有持股": ""}]) == {"6534": 2000000.0}
-    # flows as a share of volume, and the flags
-    import datetime as dt
+    # flows as a share of volume, and the flags (OTC only: those quotes carry shares issued)
     days = [dt.date(2026, 10, 1) + dt.timedelta(days=i) for i in range(6)]
     inst = {d: {"2330": [100, 0, 100]} for d in days}
-    price = {d: {"2330": [1000.0, 1000, 1e6, None]} for d in days}
+    price = {d: {"2330": [1000.0, 1000, 1e6, 5e8], "1101": [40.0, 1000, 4e4, None]} for d in days}
+    for d in days:
+        inst[d]["1101"] = [100, 0, 100]    # a listed stock left in an old stored day
     fr = tw_inst.inst_frame(inst, price)
-    assert abs(fr.loc["2330", "inst_20d"] - 0.1) < 1e-9
+    assert abs(fr.loc["2330", "inst_20d"] - 0.1) < 1e-9 and list(fr.index) == ["2330"]
     df = pd.DataFrame({"flags": [[]], "inst_20d": [0.1], "inst_5d": [0.1], "pledge_ratio": [0.5], "xfer_shares": [5e6], "shares_out": [1e9]}, index=["2330"])
     assert set(tw_inst.add_flags(df).loc["2330", "flags"]) == {"inst_buy", "high_pledge", "insider_selling"}
 
@@ -184,7 +151,7 @@ def test_trust_streak_and_flag():
     assert tw_inst.trust_streak(inst, days, "2330") == 4
     assert tw_inst.trust_streak(inst, days, "2317") == 0
     assert tw_inst.trust_streak(inst, days, "9999") == 0
-    price = {d: {"2330": [1000.0, 1000, 1e6, None]} for d in days}
+    price = {d: {"2330": [1000.0, 1000, 1e6, 5e8]} for d in days}
     fr = tw_inst.inst_frame(inst, price)
     assert fr.loc["2330", "trust_streak"] == 4
     df = pd.DataFrame({"flags": [[], []], "trust_streak": [3, 2]}, index=["a", "b"])
@@ -192,37 +159,76 @@ def test_trust_streak_and_flag():
     assert out.loc["a", "flags"] == ["trust_buy"] and out.loc["b", "flags"] == []
 
 
-def test_half_published_days_are_never_cached(monkeypatch):
-    """TWSE's flow report appears later than TPEx's. A run in between must not store the TPEx half as a full day."""
-    import datetime as dt
-    import pytest
-    from crawler import tw, tw_inst
-    from crawler.store import MemoryStore
-    monkeypatch.setattr(tw, "PAUSE", 0)
-    monkeypatch.setattr(tw, "_get", lambda url, session=None: "{}")
-    monkeypatch.setattr(tw_inst, "parse_twse_t86", lambda p: None)
-    monkeypatch.setattr(tw_inst, "parse_tpex_insti", lambda p: {"6488": [1, 1, 1]})
-    d1, d2 = dt.date(2026, 12, 22), dt.date(2026, 12, 23)
-    st = MemoryStore()
-    st.upsert("tw_inst_days", [{"day": d1.isoformat(), "bars": {"6488": [1, 1, 1]}}], "day")   # a half day saved by the old code
-    assert tw_inst.load_inst(st, [d1, d2]) == {}
-    whole = {str(i): [1, 1, 1] for i in range(1000, 1000 + tw_inst.MIN_CODES)}
-    monkeypatch.setattr(tw_inst, "parse_twse_t86", lambda p: whole)
-    assert set(tw_inst.load_inst(st, [d1, d2])) == {d1, d2}      # published: both days are repaired
-    monkeypatch.setattr(tw_inst, "parse_twse_t86", lambda p: None)
-    assert set(tw_inst.load_inst(st, [d1, d2])) == {d1, d2}      # and now come from the cache
-    monkeypatch.setattr(tw, "parse_twse_day", lambda p: None)
-    monkeypatch.setattr(tw, "parse_tpex_day", lambda p: {"6488": [1, 1, 1, 1]})
+TWSE_Q = [{"Date": "1151223", "Code": "2330", "Name": "台積電", "TradeVolume": "1000", "TradeValue": "1200000", "ClosingPrice": "1200.00"},
+          {"Date": "1151223", "Code": "0050", "Name": "ETF", "TradeVolume": "1", "TradeValue": "1", "ClosingPrice": "50.00"},
+          {"Date": "1151223", "Code": "1101", "Name": "台泥", "TradeVolume": "5", "TradeValue": "5", "ClosingPrice": ""}]
+TWSE_I = [{"Date": "1151222", "TAIEX": "46000.00"}, {"Date": "1151223", "TAIEX": "46,969.87"}]
+
+
+def test_parse_twse_open_data():
+    from crawler import tw
+    day, out = tw.parse_twse_day(TWSE_Q, TWSE_I)
+    assert day == dt.date(2026, 12, 23) and set(out) == {"2330", tw.BENCH}
+    assert out["2330"] == [1200.0, 1000, 1200000, None] and out[tw.BENCH][0] == 46969.87
     with pytest.raises(RuntimeError):
-        tw.fetch_day(d2)
+        tw.parse_twse_day(TWSE_Q, TWSE_I[:1])          # the index is not out for that date yet
+    with pytest.raises(RuntimeError):
+        tw.parse_twse_day([], TWSE_I)
 
 
-def test_unpublished_latest_day_is_not_cached_as_a_holiday(monkeypatch):
-    import datetime as dt
+def test_parse_tpex_open_data():
+    from crawler import tw
+    text = '資料日期,代號,名稱,收盤,漲跌,成交股數,成交金額,成交筆數,發行股數\n1151223,1240,茂生農經,92.50,+1,"100,000","9,250,000",9,"46,443,992"\n1151223,00679B,ETF,25,0,1,1,1,1\n1151223,1258,無成交,---,---,0,0,0,1\n'
+    assert tw.parse_tpex_day(text) == (dt.date(2026, 12, 23), {"1240": [92.5, 100000, 9250000, 46443992]})
+    with pytest.raises(RuntimeError):
+        tw.parse_tpex_day(text + "1151224,1240,茂生農經,1,1,1,1,1,1\n")
+
+
+def test_the_two_halves_of_a_session_are_joined_by_date(monkeypatch):
+    """TPEx is out the same afternoon, TWSE the next morning: a session counts only when both are in."""
     from crawler import tw
     from crawler.store import MemoryStore
-    monkeypatch.setattr(tw, "fetch_day", lambda d, session=None: None)
+    d1, d2 = dt.date(2026, 12, 23), dt.date(2026, 12, 24)
+    listed, otc = {"2330": [1200.0, 1, 1, None], tw.BENCH: [46000.0, 0, 0, None]}, {"6488": [500.0, 1, 1, 9]}
     st = MemoryStore()
-    tw.load_prices(st, today=dt.date(2026, 12, 24), max_new_days=5)
-    days = {str(k[0]) for k in st.tables["tw_price_days"]}
-    assert "2026-12-24" not in days and "2026-12-22" in days
+
+    def run(tpex, twse, today):
+        monkeypatch.setattr(tw, "fetch_tpex", tpex)
+        monkeypatch.setattr(tw, "fetch_twse", twse)
+        return tw.load_prices(st, today=today)
+
+    def down(session=None):
+        raise RuntimeError("down")
+    assert run(lambda s=None: (d1, otc), down, d1) == {}                      # afternoon: OTC half stored, not scored
+    got = run(lambda s=None: (d2, otc), lambda s=None: (d1, listed), d2)      # next run: TWSE catches up with d1
+    assert set(got) == {d1} and set(got[d1]) == {"2330", "6488", tw.BENCH}
+    assert set(run(down, lambda s=None: (d2, listed), d2)) == {d1, d2}
+    assert set(run(down, down, d2)) == {d1, d2}
+    d3 = dt.date(2026, 12, 25)
+    assert set(run(down, lambda s=None: (d3, listed), d3)) == {d1, d2}        # never half a market
+
+
+def test_flows_are_stored_under_their_own_date(monkeypatch):
+    from crawler import tw, tw_inst
+    from crawler.store import MemoryStore
+    d1, d2 = dt.date(2026, 12, 23), dt.date(2026, 12, 24)
+    monkeypatch.setattr(tw, "_get", lambda *a, **k: "")
+    monkeypatch.setattr(tw_inst, "parse_tpex_insti", lambda t: (d2, {"6488": [1, 1, 1]}))
+    st = MemoryStore()
+    assert tw_inst.load_inst(st, [d1]) == {}                   # flows run a session ahead of the board
+    monkeypatch.setattr(tw_inst, "parse_tpex_insti", lambda t: 1 / 0)
+    assert set(tw_inst.load_inst(st, [d1, d2])) == {d2}
+
+
+def test_no_source_that_forbids_automated_access_is_used():
+    """The owner's rule (2026-12-24): nothing whose terms forbid scripts. TPEx only through its data.gov.tw files."""
+    import pathlib
+    import re
+    root = pathlib.Path(__file__).resolve().parent.parent
+    code = "\n".join(p.read_text(encoding="utf-8") for d in ("crawler", "scripts", "supabase/functions") for p in (root / d).rglob("*")
+                     if p.suffix in (".py", ".ts", ".mjs", ".js"))
+    for bad in ("www.twse.com.tw", "mopsov.twse.com.tw", "mops.twse.com.tw", "www.taifex.com.tw", "import yfinance", "query1.finance.yahoo"):
+        assert bad not in code, bad
+    allowed = ("/openapi/v1/", "/web/stock/aftertrading/DAILY_CLOSE_quotes/", "/web/stock/3insti/", "/web/stock/trading/intraday_stat/")
+    for path in re.findall(r"www\.tpex\.org\.tw(/[^\"\s]*)", code):
+        assert path.startswith(allowed) and ("o=data" in path or "/openapi/" in path), path

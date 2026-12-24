@@ -73,7 +73,7 @@ jobs:
           LINE_MONTHLY_CAP: ${{ vars.LINE_MONTHLY_CAP || '100' }}
           DIGEST_MARKET: us
           DASHBOARD_URL: ${{ vars.DASHBOARD_URL }}
-          PRICE_SOURCE: ${{ vars.PRICE_SOURCE || 'massive' }}
+          PRICE_SOURCE: massive
           ONLY: ${{ inputs.only }}
           FULL_REFRESH: ${{ inputs.full_refresh && '1' || '' }}
         run: python -m crawler.run
