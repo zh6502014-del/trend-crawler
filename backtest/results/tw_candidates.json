@@ -1,0 +1,95 @@
+{
+ "market": "tw",
+ "registered": "HYPOTHESES.md (2026-12-24)",
+ "summary": {
+  "rule": {
+   "min_ic": 0.03,
+   "min_pos_share": 0.6,
+   "round_trip": 0.00585
+  },
+  "placebo_pass_rate": 0.0,
+  "factors": {
+   "near_high": {
+    "months": 57,
+    "ic_mean": 0.0244,
+    "ic_pos_share": 0.596,
+    "turnover": 0.48,
+    "halves": [
+     {
+      "from": "2022-01-31",
+      "to": "2024-04-30",
+      "months": 28,
+      "ic_mean": 0.0381,
+      "ic_pos_share": 0.643,
+      "top_fifth_net": 0.0082
+     },
+     {
+      "from": "2024-05-31",
+      "to": "2026-10-31",
+      "months": 29,
+      "ic_mean": 0.0113,
+      "ic_pos_share": 0.552,
+      "top_fifth_net": 0.0078
+     }
+    ],
+    "passed": false
+   },
+   "rev_surprise": {
+    "months": 69,
+    "ic_mean": 0.0256,
+    "ic_pos_share": 0.623,
+    "turnover": 0.568,
+    "halves": [
+     {
+      "from": "2021-01-31",
+      "to": "2023-10-31",
+      "months": 34,
+      "ic_mean": 0.042,
+      "ic_pos_share": 0.676,
+      "top_fifth_net": 0.0063
+     },
+     {
+      "from": "2023-11-30",
+      "to": "2026-10-31",
+      "months": 35,
+      "ic_mean": 0.0097,
+      "ic_pos_share": 0.571,
+      "top_fifth_net": 0.0021
+     }
+    ],
+    "passed": false
+   },
+   "high_surprise": {
+    "months": 57,
+    "ic_mean": 0.0277,
+    "ic_pos_share": 0.667,
+    "turnover": 0.517,
+    "halves": [
+     {
+      "from": "2022-01-31",
+      "to": "2024-04-30",
+      "months": 28,
+      "ic_mean": 0.0451,
+      "ic_pos_share": 0.714,
+      "top_fifth_net": 0.0072
+     },
+     {
+      "from": "2024-05-31",
+      "to": "2026-10-31",
+      "months": 29,
+      "ic_mean": 0.0109,
+      "ic_pos_share": 0.621,
+      "top_fifth_net": 0.0086
+     }
+    ],
+    "passed": false
+   }
+  }
+ },
+ "limits": [
+  "universe = companies listed today (survivorship bias)",
+  "12-month high uses month-end closes, not adjusted for dividends, splits or capital reductions",
+  "trades at the month-end close, no slippage"
+ ],
+ "generated": "2026-12-24T02:13:02.635791+00:00"
+}
