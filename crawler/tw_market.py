@@ -29,6 +29,7 @@ FSC_MONTHLY = "https://stat.fsc.gov.tw/api/v1/public/datasets/104026/export"
 SHARES = ("foreign", "trust", "dealer", "other")
 TMF, TX = "微型臺指期貨", "臺股期貨"
 MA_DAYS = 60
+MIN_DAYS = 50        # 冷門股有幾天沒成交很常見，60 日內有 50 日收盤價就算
 
 # 證交所每月公布的成交金額比重（自然人, 外資）。金管會開放資料只保留 3 個月且更新較慢，缺的月份用這裡補。
 MONTHLY_KNOWN = {
@@ -80,25 +81,34 @@ def parse_margin(payload: list[dict]) -> tuple[float, float]:
     return total("融資今日餘額"), total("融資前日餘額")
 
 
-def parse_otc_shares(text: str, turnover: dict[dt.date, float]) -> tuple[dt.date, dict[str, float]]:
+def parse_otc_amounts(text: str) -> tuple[dt.date, dict[str, float]]:
+    """上櫃三大法人（買進＋賣出）÷ 2，億元。檔案只有最新一天。"""
     rows = _rows(text, "單位名稱")
     days = {_date(r["資料日期"]) for r in rows if r.get("資料日期")}
     if len(days) != 1:
         raise ValueError("上櫃三大法人資料日期不唯一")
-    day = days.pop()
-    if day not in turnover:
-        raise ValueError(f"缺少 {day} 的上櫃成交金額，下次再算")
     half = {re.sub(r"[\s\u3000]", "", r["單位名稱"]): (_num(r["買進金額"]) + _num(r["賣出金額"])) / 2e8 for r in rows}
-    foreign = next((v for k, v in half.items() if k.startswith("外資及陸資") and "不含" in k), half.get("外資及陸資合計", 0))
-    dealer = half.get("自營商合計") or sum(v for k, v in half.items() if k.startswith("自營商("))
-    trust, total = half.get("投信", 0), turnover[day]
-    if foreign <= 0 or dealer <= 0 or total <= 0:
+    out = {"foreign": next((v for k, v in half.items() if k.startswith("外資及陸資") and "不含" in k), half.get("外資及陸資合計", 0)),
+           "trust": half.get("投信", 0),
+           "dealer": half.get("自營商合計") or sum(v for k, v in half.items() if k.startswith("自營商("))}
+    if out["foreign"] <= 0 or out["dealer"] <= 0:
         raise ValueError("上櫃三大法人單位名稱或金額格式改變")
-    out = {k: v / total * 100 for k, v in (("foreign", foreign), ("trust", trust), ("dealer", dealer))}
-    out["other"] = 100 - sum(out.values())
-    if out["other"] < 0:
-        raise ValueError("法人佔比加總超過 100%")
-    return day, {k: round(v, 2) for k, v in out.items()}
+    return days.pop(), {k: round(v, 3) for k, v in out.items()}
+
+
+def otc_shares(amounts: dict[dt.date, dict[str, float]], turnover: dict[dt.date, float]) -> dict[str, dict[dt.date, float]]:
+    """金額 ÷ 上櫃成交金額 → 佔比（%）。只算兩邊都有的日子。"""
+    out: dict[str, dict] = {k: {} for k in SHARES}
+    for d, amt in amounts.items():
+        if len(amt) < 3 or not turnover.get(d):
+            continue
+        pct = {k: v / turnover[d] * 100 for k, v in amt.items()}
+        pct["other"] = 100 - sum(pct.values())
+        if pct["other"] < 0:
+            raise ValueError("法人佔比加總超過 100%")
+        for k, v in pct.items():
+            out[k][d] = round(v, 2)
+    return out
 
 
 def parse_otc_daytrade(text: str) -> dict[dt.date, float]:
@@ -149,12 +159,12 @@ def parse_tx_foreign(inst: list[dict]) -> tuple[dt.date, float]:
 
 
 def breadth(bars: dict[dt.date, dict]) -> dict[dt.date, float]:
-    """{日期: {代號: [收盤, ...]}} → 收盤價高於自己 60 日均線的普通股比例（%）。上市滿 60 日的才算。"""
+    """{日期: {代號: [收盤, ...]}} → 收盤價高於自己 60 日均線的普通股比例（%）。60 日內至少要有 50 日收盤價。"""
     import pandas as pd
     px = pd.DataFrame({d: {t: b[0] for t, b in day.items() if re.fullmatch(r"[1-9]\d{3}", t) and b and b[0]} for d, day in bars.items() if day}).T.sort_index().astype(float)
     if len(px) < MA_DAYS:
         return {}
-    ma = px.rolling(MA_DAYS, min_periods=MA_DAYS).mean()
+    ma = px.rolling(MA_DAYS, min_periods=MIN_DAYS).mean()
     ok = ma.notna() & px.notna()
     n = ok.sum(axis=1)
     return {d: round(float(((px > ma) & ok).loc[d].sum() / n[d] * 100), 1) for d in px.index if n[d] >= 500}
@@ -202,8 +212,25 @@ class TwMarket:
         days = sorted(self.turnover())
         return {**({days[-2]: prev} if len(days) > 1 else {}), days[-1]: now}
 
-    def otc_shares(self):
-        return self._once("otc_shares", lambda: parse_otc_shares(self._csv(OTC_INST), self.otc_turnover()))
+    def otc_amounts(self):
+        return self._once("otc_amounts", lambda: parse_otc_amounts(self._csv(OTC_INST)))
+
+    def otc_shares(self) -> dict[str, dict[dt.date, float]]:
+        """法人金額當晚公布，成交總額（證交所 OpenAPI）隔天才更新，所以先存金額，等總額到了再補算佔比。"""
+        def load():
+            amounts: dict[dt.date, dict[str, float]] = {}
+            since = (self.today - dt.timedelta(days=45)).isoformat()
+            for k in SHARES[:3]:
+                for r in self.store.select("macro_series", {"select": "as_of,value", "series_id": f"eq.otc_amt_{k}", "as_of": f"gte.{since}"}):
+                    amounts.setdefault(_date(r["as_of"]), {})[k] = float(r["value"])
+            day, amt = self.otc_amounts()
+            amounts[day] = amt
+            got = otc_shares(amounts, self.otc_turnover())
+            if not got["other"]:
+                from .macro import SourceDisabled
+                raise SourceDisabled("等待上櫃成交總額（隔天更新），金額已先存好")
+            return got
+        return self._once("otc_shares", load)
 
     def monthly(self) -> dict[str, tuple[float, float]]:
         def load():
@@ -233,7 +260,8 @@ class TwMarket:
             ("tw_breadth", "本專案計算", lambda: (pts(self.breadth()), "本專案已存的收盤價計算")),
             ("tw_retail_m", fsc, lambda: (month(0), fsc)),
             ("tw_foreign_m", fsc, lambda: (month(1), fsc)),
-            *[(f"otc_sh_{k}", otc, (lambda k=k: ([(self.otc_shares()[0], self.otc_shares()[1][k], None)], f"{otc} 11743，本專案計算"))) for k in SHARES],
+            *[(f"otc_amt_{k}", otc, (lambda k=k: ([(self.otc_amounts()[0], self.otc_amounts()[1][k], None)], f"{otc} 11743"))) for k in SHARES[:3]],
+            *[(f"otc_sh_{k}", otc, (lambda k=k: (pts(self.otc_shares()[k]), f"{otc} 11743，本專案計算"))) for k in SHARES],
             ("otc_daytrade", otc, lambda: (pts(parse_otc_daytrade(self._csv(OTC_DAYTRADE))), f"{otc} 11627")),
             ("tw_margin", twse, lambda: (pts(self.margin()), f"{twse} MI_MARGN，本專案加總")),
             ("tmf_ls", fut, lambda: (pts(dict([parse_tmf(self._json(f"{TAIFEX_API}/DailyMarketReportFut"), self._inst())])), f"{fut}，本專案計算")),

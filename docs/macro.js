@@ -100,6 +100,62 @@
     return { total, gold, fx: (1 + total) / (1 + gold) - 1, from: a.as_of, to: b.as_of };
   }
 
+  // ── 白話判讀 ─────────────────────────────────────────────────────────────
+  // 三個問題，各給一句結論與依據。分界是參考值（VIX 用慣例；其他是本專案訂的），沒有驗證過能預測漲跌。
+  // 歷史不夠就說不夠，不硬下結論。
+  function readings(series) {
+    const all = (k) => series[k] || []; const last = (k) => all(k)[all(k).length - 1]; const out = [];
+    const rank = { calm: 0, warn: 1, bad: 2 };
+
+    // 1. 市場緊張嗎：VIX、台灣 VIX、金融壓力
+    const why = []; let us = null; let tw = null;
+    if (last('vix')) { const [z, c] = vixZone(last('vix').value); us = c; why.push(`VIX ${nf(last('vix').value, 1)}，屬於「${z}」（20 以上緊張、30 以上恐慌）`); }
+    if (last('tw_vix')) {
+      const v = last('tw_vix').value; const [z, c] = vixZone(v); tw = c;
+      const top = all('tw_vix').slice(-60).reduce((m, r) => (r.value > m.value ? r : m));
+      why.push(`台灣 VIX ${nf(v, 1)}，用同樣分界屬於「${z}」${top.value > v * 1.1 ? `；已低於近期高點 ${nf(top.value, 1)}（${top.as_of.slice(5)}）` : ''}`);
+    }
+    if (last('us_fsi')) why.push(`美國金融壓力 ${nf(last('us_fsi').value, 2)}，${last('us_fsi').value > 0 ? '高於' : '低於'}正常水準 0`);
+    if (us || tw) {
+      const word = (c, m) => (c ? `${m}${{ calm: '正常', warn: '有點緊張', bad: '緊張' }[c]}` : '');
+      const tone = [us, tw].filter(Boolean).sort((a, b) => rank[b] - rank[a])[0];
+      out.push({ id: 'stress', q: '市場緊張嗎？', a: [word(us, '美股'), word(tw, '台股')].filter(Boolean).join('、'), tone, why });
+    }
+
+    // 2. 大多數股票是強是弱：均線比例 + 指數相對自己的 60 日平均
+    const b = last('tw_breadth')?.value; const idx = all('idx_tw');
+    if (num(b)) {
+      const avg = idx.length >= 60 ? idx.slice(-60).reduce((s, r) => s + r.value, 0) / 60 : null;
+      const up = avg ? idx[idx.length - 1].value > avg : null;
+      const a = b >= 60 ? '多數股票偏強' : b >= 40 ? '強弱各半' : up ? '指數強，但多數股票偏弱：漲勢集中在少數股票' : up === false ? '指數和多數股票都偏弱' : '多數股票偏弱';
+      const w = [`${nf(b, 0)}% 的股票站上 60 日均線（60% 以上偏強、40% 以下偏弱）`];
+      if (avg) w.push(`加權指數${up ? '高於' : '低於'}自己的 60 日平均 ${nf(Math.abs(idx[idx.length - 1].value / avg - 1) * 100, 1)}%`);
+      const old = all('tw_breadth').slice(-21)[0]; if (all('tw_breadth').length > 20) w.push(`20 個交易日前是 ${nf(old.value, 0)}%，${b > old.value + 3 ? '正在改善' : b < old.value - 3 ? '正在轉弱' : '變化不大'}`);
+      out.push({ id: 'breadth', q: '大多數股票是強是弱？', a, tone: b >= 60 ? 'calm' : b >= 40 ? 'warn' : 'bad', why: w });
+    }
+
+    // 3. 有沒有過熱：量、融資、當沖，三項至少要有兩項能判斷
+    const t = all('tw_turnover'); const mg = all('tw_margin'); const dt = all('otc_daytrade'); const w3 = []; let hot = 0; let n = 0;
+    const add = (ok, isHot, text, need) => { if (ok) { n += 1; hot += isHot ? 1 : 0; w3.push(text); } else w3.push(need); };
+    const ta = t.length ? priorAvg(t)[t.length - 1] : null; const tr = ta ? t[t.length - 1].value / ta : null;
+    add(tr != null, tr >= 1.3, `成交金額是前 20 日平均的 ${nf(tr, 2)} 倍（1.3 倍以上算放大）`, `成交金額：再累積 ${Math.max(1, 21 - t.length)} 個交易日才能比較`);
+    const mr = mg.length > 20 ? mg[mg.length - 1].value / mg[mg.length - 21].value - 1 : null;
+    add(mr != null, mr >= 0.05, `融資 20 個交易日變化 ${spct(mr)}（增加 5% 以上算偏熱）`, `融資：再累積 ${Math.max(1, 21 - mg.length)} 個交易日才能比較`);
+    const dp = dt.length >= 20 ? percentile(dt, dt[dt.length - 1].value) : null;
+    add(dp != null, dp >= 80, `上櫃當沖佔比 ${dt.length ? nf(dt[dt.length - 1].value, 1) : ''}%，在近 ${dt.length} 個交易日的第 ${dp} 百分位（80 以上算偏熱）`, `上櫃當沖：再累積 ${Math.max(1, 20 - dt.length)} 個交易日才能比較`);
+    if (t.length || mg.length || dt.length) {
+      out.push({ id: 'heat', q: '短線有沒有過熱？', a: n < 2 ? '歷史還不夠，先不判斷' : hot >= 2 ? '偏熱' : hot === 1 ? '有一項偏熱' : '沒有過熱', tone: n < 2 ? 'none' : ['calm', 'warn', 'bad', 'bad'][hot], why: w3 });
+    }
+    return out;
+  }
+  function readingPanel(series) {
+    const r = readings(series);
+    if (!r.length) return '';
+    return `<section class="mc-read" id="macro-read"><h3>現在怎麼看</h3>
+      <div class="mc-read-grid">${r.map((x) => `<div class="mc-read-item ${esc(x.tone)}"><div class="mc-read-q">${esc(x.q)}</div><div class="mc-read-a">${esc(x.a)}</div><ul>${x.why.map((y) => `<li>${esc(y)}</li>`).join('')}</ul></div>`).join('')}</div>
+      <p class="mc-note muted">先看前兩題；其他指標只用來補充。VIX 的分界是常見慣例，其餘是本專案訂的參考值，沒有驗證過能預測漲跌，不是買賣訊號。</p></section>`;
+  }
+
   function spark(rows, color) {
     const v = rows.slice(-30).map((r) => r.value);
     if (v.length < 3) return '';
@@ -140,7 +196,7 @@
     const def = DEFS[id];
     if (!rows?.length) {
       const off = String(status?.last_error || '').startsWith('未啟用');
-      return `<div class="mc-card empty"><div class="mc-name">${esc(def.short)}</div><div class="mc-val">—</div><div class="mc-sub muted">${off ? '來源未啟用（見下方「資料來源與狀態」）' : '尚無資料'}</div></div>`;
+      return `<div class="mc-card empty"><div class="mc-name">${esc(def.short)}</div><div class="mc-val">—</div><div class="mc-sub muted">${off ? (String(status.last_error).includes('等待') ? '等待隔天公布的成交總額' : '來源未啟用（見下方「資料來源與狀態」）') : '尚無資料'}</div></div>`;
     }
     const last = rows[rows.length - 1]; const ch = changeOf(rows);
     const stale = daysSince(last.as_of) > (def.stale || STALE_DAYS);
@@ -172,7 +228,7 @@
     return `<figure class="mc-chart-card"><figcaption>${esc(def.title)}</figcaption>
       ${rows?.length && !(def.kind === 'flow' && rows.length < MIN_POINTS) ? `<div class="mc-chart"><canvas data-chart="${esc(id)}" role="img" aria-label="${esc(def.title)}走勢圖"></canvas></div>`
         : rows?.length ? `<div class="mc-chart empty muted">歷史累積中：目前 ${rows.length} 天，滿 ${MIN_POINTS} 天後畫圖</div>`
-        : '<div class="mc-chart empty muted">尚無資料。請先在 Supabase 執行遷移，再手動執行一次 macro-crawl。</div>'}
+        : '<div class="mc-chart empty muted">還沒有資料，等下一次自動更新（每天 23:30）。</div>'}
       ${def.refNote ? `<p class="mc-note muted">${esc(def.refNote)}</p>` : ''}</figure>`;
   }
 
@@ -222,7 +278,7 @@
       }
       return `<section class="mc-section" id="macro-${sec.id}"><h3>${esc(sec.title)}</h3><div class="mc-cards">${cards}</div>${split}${body}</section>`;
     }).join('');
-    host.innerHTML = `<div class="macro-head"><h2>市場情緒與黃金</h2>${rangeBar}</div>${summaryLine(series)}${sections}${buildStatus(status, series)}`;
+    host.innerHTML = `<div class="macro-head"><h2>市場情緒與黃金</h2>${rangeBar}</div>${readingPanel(series)}${summaryLine(series)}${sections}${buildStatus(status, series)}`;
     host.querySelectorAll('[data-range]').forEach((b) => b.addEventListener('click', () => { range = b.dataset.range; draw(); }));
     drawCharts(series);
   }
@@ -332,5 +388,5 @@
     draw();
   }
 
-  globalThis.Macro = { render, destroy, invalidate, _t: { fmt, inRange, percentile, changeOf, vixZone, fngCn, goldSplit, spct, priorAvg, flowSub, RANGES, DEFS, SECTIONS } };
+  globalThis.Macro = { render, destroy, invalidate, _t: { fmt, inRange, percentile, changeOf, vixZone, fngCn, goldSplit, spct, priorAvg, flowSub, readings, RANGES, DEFS, SECTIONS } };
 })();

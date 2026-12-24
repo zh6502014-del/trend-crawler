@@ -88,3 +88,17 @@ test('flow cards never call the remainder retail and state the direction as an e
   assert.match(t.flowSub('tw_retail_m', one(45.11), { tw_foreign_m: one(41.88) }), /國內法人 13\.0%/);
   assert.match(t.flowSub('tmf_ls', one(-3), {}), /偏空（推估）/);
 });
+
+test('the reading panel states both markets, names a narrow rally, and refuses to judge heat without history', () => {
+  const t = load(); const n = (k, v) => rows(Array(k).fill(v));
+  const base = { vix: n(30, 17.4), tw_vix: rows([...Array(50).fill(25), 39]), tw_breadth: n(30, 23), idx_tw: rows([...Array(59).fill(100), 90]), tw_turnover: n(17, 7000), tw_margin: n(2, 850), otc_daytrade: n(17, 50) };
+  const get = (s) => Object.fromEntries(t.readings(s).map((x) => [x.id, x]));
+  const r = get(base);
+  assert.equal(r.stress.a, '美股正常、台股緊張'); assert.equal(r.stress.tone, 'bad');
+  assert.equal(r.breadth.a, '指數和多數股票都偏弱');
+  assert.equal(r.heat.a, '歷史還不夠，先不判斷'); assert.match(r.heat.why[0], /再累積 4 個交易日/);
+  assert.match(get({ ...base, idx_tw: rows([...Array(59).fill(100), 110]) }).breadth.a, /集中在少數股票/);
+  const hot = get({ tw_turnover: rows([...Array(20).fill(100), 140]), tw_margin: rows([...Array(20).fill(800), 860]), otc_daytrade: rows([...Array(25).fill(45), 50]) });
+  assert.equal(hot.heat.a, '偏熱'); assert.equal(hot.stress, undefined);
+  assert.equal(t.readings({}).length, 0);
+});

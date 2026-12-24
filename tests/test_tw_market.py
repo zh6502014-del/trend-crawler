@@ -66,14 +66,22 @@ def test_otc_turnover_is_both_markets_minus_listed():
 
 
 def test_otc_shares_do_not_double_count_subtotals_and_add_to_100():
-    day, s = _mk(Get()).otc_shares()
-    assert day == D(2026, 12, 23)
+    s = {k: v[D(2026, 12, 23)] for k, v in _mk(Get()).otc_shares().items()}
     assert s["foreign"] == 20.87 and s["trust"] == 2.12 and s["dealer"] == 1.63
     assert abs(sum(s.values()) - 100) < 0.05
-    with pytest.raises(ValueError, match="缺少"):
-        m.parse_otc_shares(OTC, {})
     with pytest.raises(ValueError, match="格式"):
-        m.parse_otc_shares("<html>maintenance</html>", {})
+        m.parse_otc_amounts("<html>maintenance</html>")
+
+
+def test_otc_amounts_are_kept_until_the_market_total_arrives_a_day_later():
+    st, late = MemoryStore(), Get(FMTQIK=LISTED[:1], MI_INDEX4=BOTH[:1])
+    today = {j[0]: j[2] for j in _mk(late, st).jobs()}
+    with pytest.raises(macro.SourceDisabled):                       # 等資料，不算失敗
+        today["otc_sh_other"]()
+    for k in m.SHARES[:3]:
+        macro._save(st, f"otc_amt_{k}", today[f"otc_amt_{k}"]()[0])
+    nxt = Get(**{m.OTC_INST: OTC.replace("1151223", "1151224")})     # 隔天：檔案換成新的一天，總額補到 12/23
+    assert _mk(nxt, st).otc_shares()["foreign"] == {D(2026, 12, 23): 20.87}
 
 
 def test_otc_daytrade_averages_both_sides():
@@ -101,12 +109,12 @@ def test_futures_positions():
         m.parse_tmf([_fut("60000", date="20261224")], inst)
 
 
-def test_breadth_counts_common_stocks_with_a_full_60_day_history():
+def test_breadth_counts_common_stocks_with_enough_history():
     days = [D(2026, 1, 1) + dt.timedelta(days=i) for i in range(61)]
     bars = {d: {**{str(1000 + k): [100 + (i if k < 150 else -i)] for k in range(600)}, "_TAIEX": [1], "00878": [1]} for i, d in enumerate(days)}
     bars[days[-1]]["9999"] = [5]                     # 剛上市：不算
     got = m.breadth(bars)
-    assert list(got) == days[59:] and set(got.values()) == {25.0}
+    assert list(got) == days[49:] and set(got.values()) == {25.0}
     assert m.breadth(dict(list(bars.items())[:30])) == {}
 
 

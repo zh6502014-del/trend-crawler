@@ -471,6 +471,16 @@ select.field option { color: #131a2f; background: #fff; }
 .macro-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px; }
 .macro-bar .seg button { padding: 6px 12px; }
 .mc-today { margin: 8px 0 4px; padding: 10px 14px; border: 1px solid var(--hair); border-radius: 12px; background: var(--glass); font-size: 14px; overflow-wrap: anywhere; }
+.mc-read { margin: 10px 0 14px; }
+.mc-read h3 { font-size: 16px; margin-bottom: 10px; }
+.mc-read-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 10px; }
+.mc-read-item { border: 1px solid var(--hair); border-left: 4px solid var(--muted); border-radius: 14px; padding: 12px 16px; background: var(--glass); min-width: 0; }
+.mc-read-item.calm { border-left-color: var(--growth); }
+.mc-read-item.warn { border-left-color: var(--access); }
+.mc-read-item.bad { border-left-color: var(--crowd); }
+.mc-read-q { font-size: 13px; color: var(--muted); }
+.mc-read-a { font-size: 18px; font-weight: 650; line-height: 1.4; margin: 2px 0 6px; text-wrap: balance; }
+.mc-read-item ul { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.6; }
 .mc-section { margin-top: 26px; }
 .mc-section h3 { font-size: 16px; margin-bottom: 10px; }
 .mc-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }

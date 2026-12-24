@@ -36,7 +36,7 @@ from .store import MemoryStore, Supabase, utcnow
 HISTORY_DAYS = 3 * 366
 OZ_GRAMS = 31.1034768
 QIAN_GRAMS = 3.75
-FX_MAX_GAP_DAYS = 5
+FX_MAX_GAP_DAYS = 10  # FRED 匯率每週更新一次，遇美國假期會更晚
 UA = "Mozilla/5.0 (compatible; trend-crawler/1.0; personal research)"
 FRED_API = "https://api.stlouisfed.org/fred/series/observations"
 ALT_FNG = "https://api.alternative.me/fng/"
@@ -57,6 +57,7 @@ LIMITS = {
     "vix": (5, 150), "tw_vix": (5, 150), "crypto_fng": (0, 100),
     "gold_usd": (100, 20000), "usdtwd": (15, 60), "gold_twd_qian": (1000, 400000),
     "tw_turnover": (100, 100_000), "tw_margin": (50, 20_000), "tmf_ls": (-100, 100), "tx_foreign": (-500_000, 500_000), "us_fsi": (-10, 20),
+    **{k: (0, 20_000) for k in ("otc_amt_foreign", "otc_amt_trust", "otc_amt_dealer")},
     **{k: (0, 100) for k in ("otc_sh_foreign", "otc_sh_trust", "otc_sh_dealer", "otc_sh_other", "otc_daytrade", "tw_retail_m", "tw_foreign_m", "tw_breadth")},
 }
 INDEX_LIMIT = (1, 10_000_000)
@@ -243,7 +244,7 @@ def fetch_tw_index(store, since: dt.date) -> list[Point]:
 # ── 衍生與驗證 ──────────────────────────────────────────────────────────────
 def derive_gold_twd(gold: list[Point], fx: list[Point]) -> list[Point]:
     """每台錢（3.75 公克）的台幣金價 = 美元/盎司 × 美元兌台幣 ÷ 31.1035 × 3.75。
-    匯率取同日，沒有就用之前最近一筆（最多 5 天），避免兩地假日不同造成缺口。"""
+    匯率取同日，沒有就用之前最近一筆（最多 10 天），避免兩地假日不同造成缺口。"""
     fx_sorted = sorted((d, v) for d, v, _ in fx)
     days = [d for d, _ in fx_sorted]
     out: list[Point] = []

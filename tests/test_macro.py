@@ -104,7 +104,7 @@ def test_taifex_vix_months_walk_back_across_year_end():
     assert macro.taifex_vix_months(D(2027, 2, 3), 4) == ["202702", "202701", "202612", "202611"]
 
 
-def test_gold_twd_per_qian_uses_latest_fx_within_five_days():
+def test_gold_twd_per_qian_uses_latest_fx_within_ten_days():
     gold = [(D(2026, 12, 11), 4000.0, None), (D(2026, 12, 14), 4100.0, None), (D(2026, 12, 25), 4200.0, None)]
     fx = [(D(2026, 12, 10), 31.0, None), (D(2026, 12, 14), 32.0, None)]
     out = macro.derive_gold_twd(gold, fx)
