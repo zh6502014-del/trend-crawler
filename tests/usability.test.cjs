@@ -131,11 +131,11 @@ task('U22','台股篩選與市場重新整理後保留','仍停留台股，維�
   await p.locator('[data-market=us]').click();
   assert.match(await text(p, '#status-text'), /美股.*2026-10-09/);
 });
-task('U23','鍵盤在詳情兩端循環','筆記欄位可輸入，Tab 與 Shift+Tab 留在對話框',['從最後欄位 Tab 到關閉按鈕','反向回筆記欄位','Escape 返回'],{},async(p)=>{
-  await stock(p,'ROBT');await p.locator('#w-note').focus();await p.keyboard.press('Tab');
+task('U23','鍵盤在詳情兩端循環','Tab 與 Shift+Tab 留在對話框',['從最後一個連結 Tab 到關閉按鈕','反向回最後一個連結','Escape 返回'],{},async(p)=>{
+  await stock(p,'ROBT');await p.locator('#drawer-body a[href*="tradingview.com/chart"]').focus();await p.keyboard.press('Tab');
   assert.equal(await p.evaluate(()=>document.activeElement.id), 'drawer-close');
   await p.keyboard.press('Shift+Tab');
-  assert.equal(await p.evaluate(()=>document.activeElement.id), 'w-note');
+  assert.match(await p.evaluate(()=>document.activeElement.href||''), /tradingview\.com\/chart/);
   await p.keyboard.press('Escape');
   assert.equal(await p.locator('#drawer').evaluate(el=>el.inert), true);
 });
@@ -334,6 +334,26 @@ task('U90','台股詳情顯示成交量（張）與倍數','量以張顯示，�
 task('U91','舊資料沒有成交量時說明原因','價格圖照常顯示，成交量區說明尚未更新',['開啟只有收盤價的美股詳情'],{},async(p)=>{
   await stock(p,'FINB');await p.locator('#chart-price canvas').waitFor();
   assert.match(await text(p,'#volume-box'),/下一次每日更新後會出現/);
+});
+
+const tvConfig=async(p)=>{await p.locator('#tv-box').scrollIntoViewIfNeeded();await p.locator('#tv-box script').waitFor({state:'attached'});return p.locator('#tv-box script').evaluate(e=>({src:e.src,...JSON.parse(e.textContent)}));};
+task('U92','個股詳情嵌入 TradingView K 線圖','美股直接嵌入並保留 TradingView 標示；上市股不能嵌入，只給連結',['開啟美股詳情','開啟 2330 詳情'],{},async(p)=>{
+  await stock(p,'FINB');const c=await tvConfig(p);
+  assert.equal(c.symbol,'FINB');assert.match(c.src,/^https:\/\/s3\.tradingview\.com\/external-embedding\//);
+  assert.match(await text(p,'#tv-box'),/TradingView/);
+  await p.locator('#drawer-close').click();await p.locator('[data-market=tw]').click();
+  await p.locator('.tabulator-row:visible',{hasText:'2330'}).first().click();
+  assert.equal(await p.locator('#tv-box').count(),0);
+  assert.equal(await p.locator('#drawer-body a[href*="symbol=TWSE%3A2330"]').count(),1);
+});
+task('U93','台股榜單重建期間仍可查個股圖','沒有榜單時出現查詢框，上櫃股開啟嵌入圖表',['切到台股','輸入公司名稱','點選結果'],{},async(p)=>{
+  await p.evaluate(()=>{__data.tw_latest_board=[];__data.tw_entities=[{ticker:'2330',name:'台積電',exchange:'TWSE'},{ticker:'6488',name:'環球晶',exchange:'TPEx'}];});
+  await p.locator('#reload').click();await settle(p);await p.locator('[data-market=tw]').click();
+  assert.match(await text(p,'#banner'),/重新累積中/);assert.equal(await p.locator('.board:visible').count(),0);
+  await p.locator('#tw-find-q').fill('環球');await p.locator('[data-t="6488"]').click();
+  const c=await tvConfig(p);assert.equal(c.symbol,'TPEX:6488');assert.equal(c.timezone,'Asia/Taipei');
+  await p.keyboard.press('Escape');await p.locator('[data-tab=twreport]').click();assert.equal(await p.locator('#tw-finder:visible').count(),0);
+  await p.locator('[data-market=us]').click();await settle(p);assert.ok(await p.locator('.board:visible').count());
 });
 
 task('U60','在榜天數與離榜原因','主榜顯示連續天數；觀察清單顯示離榜日，詳情說明原因；資料不同天時不顯示',['看主榜的在榜欄','開啟詳情','到觀察清單看離榜股票'],{width:1480},async(p,o)=>{

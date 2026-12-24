@@ -562,6 +562,8 @@
     $('#heat').hidden = tab !== 'heat' && tab !== 'twheat';
     $('.board').hidden = rep;
     $('#count').hidden = rep;
+    const finder = tw && !(state.tw || []).length && !state.loadErrors['台股榜單'];
+    $('#tw-finder').hidden = !finder;
     if (rep) {
       ['#filters-stock', '#filters-raise', '#views', '#quality', '#legend-stock', '#legend-raise', '#legend-tw', '#tbl-tw', '#filters-tw'].forEach((q) => { $(q).hidden = true; });
       if (macro) { $('#banner').hidden = true; $('#status').hidden = true; globalThis.Macro?.render($('#macro'), state.sb); return; }
@@ -583,6 +585,11 @@
       ['#tbl-stock', '#tbl-raise', '#filters-stock', '#filters-raise', '#views', '#quality', '#legend-stock', '#legend-raise'].forEach((q) => { $(q).hidden = true; });
       $('#count').hidden = false;
       if (state.usQ == null) state.usQ = $('#quality').textContent;
+      if (finder) {   // nothing to list yet
+        ['.board', '#filters-tw', '#filter-toggle', '#legend-tw', '#count'].forEach((q) => { $(q).hidden = true; });
+        renderTwFinder();
+        return;
+      }
       $('#quality').hidden = false;
       const n = (state.tw || []).length;
       $('#quality').textContent = `共評分 ${nf(n)} 檔（上市＋上櫃）。驗證採實際連續月營收年增，歷史不足另行標記；台股缺毛利率與現金流趨勢。資料來自證交所與櫃買中心。`;
@@ -977,6 +984,76 @@
     state.twTable.on('tableBuilt', () => { state.twReady = true; applyTwFilters(); });
   }
 
+  // ── TradingView chart (official embed, display only: its numbers never enter the score or the database) ──
+  // TradingView does not allow TWSE symbols on other sites (checked 2026-12-24), so listed stocks only get a link.
+  const isTw = (d) => /^\d/.test(d.ticker);
+  const tvSymbol = (d) => (isTw(d) ? `${d.exchange === 'TWSE' ? 'TWSE' : 'TPEX'}:${d.ticker}` : d.ticker.replace('-', '.'));
+  const tvAllowed = (d) => !isTw(d) || d.exchange !== 'TWSE';
+  function tvSection(d) {
+    const url = `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvSymbol(d))}`;
+    const link = `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">在 TradingView 開啟</a>`;
+    return tvAllowed(d)
+      ? `<div class="d-section"><h3>K 線圖</h3><div id="tv-box" class="tv-box"><p class="chart-note">載入中…</p></div><p class="chart-note">TradingView 提供，延遲約 15 分鐘，只供參考，不計入分數。${link}</p></div>`
+      : `<div class="d-section"><h3>K 線圖</h3><p class="chart-note">TradingView 不開放上市股票嵌入其他網站。${link}</p></div>`;
+  }
+  function mountTv(d) {
+    const box = $('#tv-box');
+    if (!box) return;
+    const load = () => {
+      if (!box.isConnected || box.dataset.on) return;
+      box.dataset.on = '1';
+      box.innerHTML = `<div class="tradingview-widget-container"><div class="tradingview-widget-container__widget"></div>
+        <div class="tradingview-widget-copyright"><a href="https://www.tradingview.com/" rel="noopener nofollow" target="_blank"><span class="blue-text">在 TradingView 上追蹤所有市場</span></a></div></div>`;
+      const s = document.createElement('script');
+      s.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
+      s.async = true;
+      s.textContent = JSON.stringify({
+        symbol: tvSymbol(d), interval: 'D', autosize: true, locale: 'zh_TW', style: '1',
+        timezone: isTw(d) ? 'Asia/Taipei' : 'America/New_York', theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
+        hide_side_toolbar: true, allow_symbol_change: false, support_host: 'https://www.tradingview.com',
+      });
+      s.onerror = () => { box.innerHTML = '<p class="chart-note">TradingView 圖表載入失敗，可用下方連結開啟。</p>'; };
+      box.firstElementChild.append(s);
+    };
+    if (!('IntersectionObserver' in window)) { load(); return; }
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); load(); } }, { rootMargin: '200px' });
+    io.observe(box);
+  }
+
+  // While the Taiwan board is being rebuilt there is no list to click, so offer a lookup by code or name.
+  async function renderTwFinder() {
+    const host = $('#tw-finder');
+    if (host.dataset.on) return;
+    host.dataset.on = '1';
+    host.innerHTML = `<h2>查台股 K 線圖</h2><p class="muted">榜單重新累積期間，可以先用代號或公司名稱查個股。上櫃股直接看圖，上市股會連到 TradingView。</p>
+      <input id="tw-find-q" class="field glass" type="search" placeholder="例：6488 或 環球晶" aria-label="查台股代號或公司">
+      <div id="tw-find-list" class="find-list" role="status"></div>`;
+    const list = $('#tw-find-list');
+    let all;
+    const show = () => {
+      if (!all) return;
+      const q = $('#tw-find-q').value.trim().toLowerCase();
+      const hit = !q ? [] : all.filter((r) => r.ticker.toLowerCase().startsWith(q) || (r.name || '').toLowerCase().includes(q)).slice(0, 12);
+      list.innerHTML = hit.map((r) => `<button type="button" class="btn ghost" data-t="${esc(r.ticker)}">${esc(r.ticker)} ${esc(r.name || '')}<span class="muted"> ${esc(EXCH[r.exchange] || '')}</span></button>`).join('')
+        || (q ? '<p class="muted">找不到符合的股票。</p>' : '');
+    };
+    $('#tw-find-q').addEventListener('input', show);
+    list.addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (b) openTwChart(all.find((r) => r.ticker === b.dataset.t)); });
+    try { all = await pageAll((a, b) => state.sb.from('tw_entities').select('ticker,name,sector,exchange').order('ticker').range(a, b)); show(); }
+    catch (e) { host.dataset.on = ''; list.innerHTML = `<p class="muted">股票清單載入失敗：${esc(e?.message || e)}</p>`; }
+  }
+  function openTwChart(d) {
+    destroyCharts();
+    state.current = d.ticker;
+    $('#drawer-body').innerHTML = `<div class="d-head"><h2 id="drawer-title">${esc(d.ticker)}</h2>
+        <p class="muted">${esc([d.name, EXCH[d.exchange] || d.exchange, d.sector].filter(Boolean).join(' · '))}</p></div>
+      ${tvSection(d)}
+      <div class="d-section"><h3>我的筆記</h3><div id="watch-box"></div></div>`;
+    showDrawer();
+    renderWatch(d);
+    mountTv(d);
+  }
+
   function openTwStock(d) {
     destroyCharts();
     state.current = d.ticker;
@@ -1017,11 +1094,12 @@
         <p class="chart-note">${d.exchange === 'TWSE' ? '上市股的三大法人資料沒有開放授權，所以不顯示。' : '法人欄位是買賣超股數除以同期成交股數，正數代表買超，只是參考線索，不計入分數。'}</p>
       </div>
       ${flagSections(f, true).rest}
+      ${tvSection(d)}
       <div class="d-section"><h3>分數走勢</h3><div id="chart-score" class="chart-box"><p class="chart-note">載入中…</p></div></div>
       <div class="d-section"><h3 id="price-heading">近半年股價</h3><div id="chart-price" class="chart-box"><p class="chart-note">載入中…</p></div></div>
       <div class="d-section"><h3>成交量</h3><div id="volume-box"><p class="chart-note">載入中…</p></div></div>
       <div class="d-section"><h3>資料來源</h3>
-        <p class="chart-note">股價與成交值：證交所與櫃買中心每日收盤行情。營收：公開資訊觀測站的月營收與歷史月報。歷史可能經過修正，取得日期不等於當時公告日期；不直接用於無前視偏誤回測。市值是收盤價乘以發行股數。</p>
+        <p class="chart-note">股價、成交值與營收：證交所與櫃買中心的開放資料，每天累積。取得日期不等於當時公告日期；不直接用於無前視偏誤回測。市值是收盤價乘以發行股數。</p>
         <p class="chart-note">營收月份 ${esc(d.revenue_as_of?.slice(0,7) || '待更新')} · 歷史最近取得 ${esc(d.revenue_observed_at?.slice(0,10) || '未記錄')} · 評分版本 ${esc(d.scoring_version || '舊版代理指標')}</p>
       </div>
       <div class="d-section"><h3>其他數字</h3>
@@ -1037,6 +1115,7 @@
     showDrawer();
     drawRadar(d);
     renderWatch(d);
+    mountTv(d);
     loadStockCharts(d.ticker, TW_CHARTS).catch((e) => {
       if (state.current !== d.ticker) return;
       for (const id of ['#chart-score', '#chart-price', '#volume-box']) $(id).innerHTML = `<p class="chart-note">圖表載入失敗：${esc(e?.message || e)}</p>`;
@@ -1225,6 +1304,7 @@
       <div class="d-section"><h3>我的筆記</h3><div id="watch-box"></div></div>
       <div class="d-section"><h3>大戶動向</h3><div id="smart-box"><p class="chart-note">載入中…</p></div></div>
       ${flagSections(f, false).rest}
+      ${tvSection(d)}
       <div class="d-section"><h3>分數走勢</h3><div id="chart-score" class="chart-box"><p class="chart-note">載入中…</p></div></div>
       <div class="d-section"><h3 id="price-heading">近半年股價</h3><div id="chart-price" class="chart-box"><p class="chart-note">載入中…</p></div></div>
       <div class="d-section"><h3>成交量</h3><div id="volume-box"><p class="chart-note">載入中…</p></div></div>
@@ -1248,6 +1328,7 @@
     drawRadar(d);
     renderWatch(d);
     loadSmart(d);
+    mountTv(d);
     loadStockCharts(d.ticker).catch((e) => {
       if (state.current !== d.ticker) return;
       for (const id of ['#chart-score', '#chart-price', '#volume-box']) $(id).innerHTML = `<p class="chart-note">圖表載入失敗：${esc(e?.message || e)}</p>`;

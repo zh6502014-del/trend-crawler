@@ -362,6 +362,14 @@ select.field option { color: #131a2f; background: #fff; }
 .flag-list li { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; color: var(--muted); }
 .flag-list .tag { flex: none; min-width: 84px; font-weight: 600; }
 .chart-box { position: relative; height: 170px; }
+.tv-box { height: 420px; }
+.tv-box .tradingview-widget-container { height: 100%; display: flex; flex-direction: column; }
+.tv-box .tradingview-widget-container__widget { flex: 1; min-height: 0; }
+.tv-box .tradingview-widget-copyright { font-size: 12px; padding-top: 4px; }
+.tw-finder { padding: 20px; margin-bottom: 16px; border-radius: var(--r-panel); }
+.tw-finder h2 { font-size: 18px; }
+.tw-finder input { width: 100%; max-width: 420px; margin-top: 12px; }
+.find-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .chart-box.volume { height: 120px; margin-top: 8px; }
 .chart-note { font-size: 13px; color: var(--muted); padding: 10px 0; }
 
