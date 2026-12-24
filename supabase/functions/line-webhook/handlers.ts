@@ -1,5 +1,5 @@
 // One case per command: read the data, hand it to a card, add quick replies. No layout here.
-import { mk, isTw, num, dataAge } from './format.ts';
+import { mk, isTw, num, dataAge, tenureText } from './format.ts';
 import { ALIASES, MACRO, isMacroTicker, cleanQuery, suggest } from './commands.ts';
 import { qr, withQuick, say, sparkline } from './ui.ts';
 import { env, dashLink } from './db.ts';
@@ -17,6 +17,9 @@ import { helpCard, moreCard, datesCard, alertsCard, alertMenuCard, notifyCard, p
 const enc = encodeURIComponent;
 const MAIN_QUICK = [qr("今日", "今日"), qr("榜單", "榜單"), qr("自選", "自選"), qr("週報", "週報"), qr("大戶", "大戶"), qr("台股", "台股"), qr("更多功能", "更多功能")];
 const TW_QUICK = [qr("台股今日", "台股今日"), qr("台股榜單", "台股"), qr("自選", "自選"), qr("台股週報", "台股週報"), qr("台股法人", "台股法人"), qr("台股成績單", "台股成績單"), qr("美股榜單", "榜單")];
+
+// Extra line on the stock card. Never fatal: without the view the card is simply shown without it.
+const tenureLine = async (db, r, tw) => tenureText((await db.get(`${mk(tw).tenure}?ticker=eq.${enc(r.ticker)}&limit=1`).catch(() => []))[0], r);
 
 // name search: alias table first, then company-name substring; returns messages, or null when nothing matches
 export async function findByName(db, q) {
@@ -57,6 +60,7 @@ async function twStock(cmd, db, dash) {
   const hist = await db.get(`tw_scores?ticker=eq.${enc(t)}&order=as_of.desc&limit=14&select=as_of,score,growth,validated,accessibility,attention`).catch(() => []);
   const pts = hist.slice().reverse();
   const extra = { spark: sparkline(pts), n: pts.length, first: pts[0] && pts[0].score, drivers: driversText(scoreDrivers(pts)) };
+  extra.tenure = await tenureLine(db, r, true);
   if (r.sector && r.board === "tw_main") {
     const peers = await db.get(`tw_latest_board?board=eq.tw_main&sector=eq.${enc(r.sector)}&select=ticker&order=score.desc&limit=200`).catch(() => []);
     const i = peers.findIndex((p) => p.ticker === t);
@@ -145,6 +149,7 @@ export async function run(cmd, db, ctx) {
       ]);
       const pts = hist.slice().reverse();
       const extra = { spark: sparkline(pts), n: pts.length, first: pts[0] && pts[0].score, drivers: driversText(scoreDrivers(pts)) };
+      extra.tenure = await tenureLine(db, rows[0], false);
       if (rows[0].sector && rows[0].board === "main") {
         const peers = await db.get(`latest_board?board=eq.main&sector=eq.${enc(rows[0].sector)}&select=ticker&order=score.desc&limit=200`).catch(() => []);
         const i = peers.findIndex((r) => r.ticker === cmd.ticker);

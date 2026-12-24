@@ -61,7 +61,7 @@ const HOW = "擁擠越高，總分扣越多。分數是和同市場的股票相�
 
 function stockPages(s, { title, sub, main, key, numbers, signals, signalTitle, risks, tw }, extra, foot) {
   const lead = stockLead(s);
-  const front = page({ body: [scoreHead(s, title, sub, main), lead && txt(lead, { weight: "bold", margin: "md" }), ...trend(s, extra), rule(), ...pillars(s), rule(), ...key,
+  const front = page({ body: [scoreHead(s, title, sub, main), lead && txt(lead, { weight: "bold", margin: "md" }), extra.tenure && note(extra.tenure, { margin: "sm" }), ...trend(s, extra), rule(), ...pillars(s), rule(), ...key,
     ...chipBlock(signalTitle, signals, T.up), ...chipBlock("風險與資料", risks, T.down), dateLine(s.as_of, tw)], foot });
   const back = page({ title: "詳細數字", sub: title, body: [...numbers, ...(extra.sectorRank ? [metric("產業內排名", `第 ${extra.sectorRank[0]} / ${extra.sectorRank[1]}`)] : []),
     rule(), ...(extra.drivers ? [note(extra.drivers, { color: T.body })] : []), note(HOW)] });

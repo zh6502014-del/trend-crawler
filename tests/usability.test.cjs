@@ -336,6 +336,16 @@ task('U91','舊資料沒有成交量時說明原因','價格圖照常顯示，�
   assert.match(await text(p,'#volume-box'),/下一次每日更新後會出現/);
 });
 
+task('U60','在榜天數與離榜原因','主榜顯示連續天數；觀察清單顯示離榜日，詳情說明原因；資料不同天時不顯示',['看主榜的在榜欄','開啟詳情','到觀察清單看離榜股票'],{width:1480},async(p,o)=>{
+  const cell=(t)=>p.locator(rows,{hasText:t}).locator('[tabulator-field=tenure]').innerText();
+  assert.equal(await cell('FINB'),'12 天');assert.equal(await cell('ROBT'),'≥ 49 天');assert.equal(await cell('MDTX'),'—');
+  await p.locator('[tabulator-field=tenure] .tabulator-col-title').first().click();await settle(p);
+  o.first=await p.locator(rows).first().innerText();assert.match(o.first,/ROBT/);
+  await stock(p,'FINB');o.main=await text(p,'#tenure');assert.match(o.main,/12 個交易日[\s\S]*2026-10-01/);await p.keyboard.press('Escape');await search(p,'');
+  await p.locator('[data-tab=watch]').first().click();await settle(p);assert.equal(await cell('WAVE'),'10/15 離榜');
+  await stock(p,'WAVE');o.left=await text(p,'#tenure');assert.match(o.left,/分數下降，主要是成長/);assert.match(o.left,/離榜不等於賣出訊號/);
+});
+
 before(async () => {
   const dir = process.env.USABILITY_ASSETS;
   const tableDir = dir || path.dirname(require.resolve('tabulator-tables'));

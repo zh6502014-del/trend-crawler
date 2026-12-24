@@ -273,6 +273,8 @@
       try {
         state.tw = await pageAll((a, b) => sb.from('tw_latest_board').select('*').order('rank').range(a, b));
       } catch (e) { state.tw = []; state.loadErrors['台股榜單'] = e?.message || String(e); }
+      const tenure = await Promise.allSettled([loadTenure(sb, 'board_tenure', rows), loadTenure(sb, 'tw_board_tenure', state.tw)]);
+      tenure.forEach((r, i) => { if (r.status === 'rejected') state.loadErrors[i ? '台股在榜天數' : '美股在榜天數'] = r.reason?.message || String(r.reason); });
     } catch (e) {
       state.started = false;
       $('#app').hidden = true;
@@ -757,6 +759,37 @@
 
   // Phone rows have no room for metric columns, so the two that explain the score sit under the name.
   const nameCell = (d, sub) => `<div class="cell-name"><b>${esc(d.ticker)}</b><span>${esc(sub)}</span><span class="m-sub">營收 <i class="${tone(d.rev_yoy)}">${spct(d.rev_yoy)}</i>　強度 <i class="${tone(d.rs_6m)}">${spct(d.rs_6m)}</i></span></div>`;
+  // ── time on the main board (board_tenure / tw_board_tenure): facts from saved boards, not a score input ──
+  const LEFT_WHY = { no_data: '當天沒有評分資料', data: '財報或營收資料不足', price: '股價低於門檻', volume: '成交值低於門檻', cap_low: '市值低於門檻', cap_high: '市值超過上限', score: '分數下降', outranked: '名次被其他股票擠下', other: '原因不明' };
+  const DRIVER = { growth: '成長', validated: '驗證', accessibility: '進場', attention: '擁擠上升' };
+  const mdDay = (d) => `${Number(String(d).slice(5, 7))}/${Number(String(d).slice(8, 10))}`;
+  const leftWhy = (x) => (LEFT_WHY[x.reason] || LEFT_WHY.other) + (x.reason === 'score' && DRIVER[x.driver] ? `，主要是${DRIVER[x.driver]}` : '');
+  const tenureOf = (d) => (d.tenure && d.tenure.on_board === /main$/.test(d.board || '') ? d.tenure : null);
+  const tenureSort = (d) => { const x = tenureOf(d); return !x ? -999 : x.on_board ? x.days : -x.days_off; };
+  function tenureCell(d) {
+    const x = tenureOf(d);
+    if (!x) return '<span class="muted">—</span>';
+    if (x.on_board) return `<span title="${esc(`${mdDay(x.since)} 起；近 20 個交易日在榜 ${x.days_20} 日`)}">${x.capped ? '≥ ' : ''}${nf(x.days)} 天</span>`;
+    return `<span class="muted" title="${esc(leftWhy(x))}">${mdDay(x.left_on)} 離榜</span>`;
+  }
+  function tenureSection(d) {
+    const x = tenureOf(d);
+    if (!x) return '';
+    const facts = x.on_board
+      ? [['連續在榜', `${x.capped ? '至少 ' : ''}${nf(x.days)} 個交易日`], [x.capped ? '有紀錄起' : '進榜日', x.since], ['近 20 個交易日在榜', `${nf(x.days_20)} 日`]]
+      : [['離開主榜', x.left_on], ['離榜原因', leftWhy(x)], ['離榜前連續在榜', `${x.capped ? '至少 ' : ''}${nf(x.days)} 個交易日`],
+        ['最後名次', `第 ${nf(x.last_rank)} 名`], ['離榜當天分數', isNum(x.left_score) ? `${nf(x.last_score, 1)} → ${nf(x.left_score, 1)}` : '—']];
+    return `<div class="d-section" id="tenure"><h3>在榜紀錄</h3><dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+      <p class="chart-note">以有產生榜單的交易日計算。${x.on_board ? '在榜久只代表條件持續符合，不代表會漲。' : '原因由當天的門檻與分數推得；離榜不等於賣出訊號。'}不計入分數。</p></div>`;
+  }
+  // Optional: before the migration is run, or on a failure, the column simply shows a dash.
+  async function loadTenure(sb, view, rows) {
+    const list = await pageAll((a, b) => sb.from(view).select('*').order('ticker').range(a, b));
+    const by = new Map(list.map((x) => [x.ticker, x]));
+    rows.forEach((r) => { const x = by.get(r.ticker); r.tenure = x && x.as_of === r.as_of ? x : null; });
+  }
+  const tenureColumn = () => ({ title: '在榜', field: 'tenure', width: 100, hozAlign: 'right', headerHozAlign: 'right', headerSortStartingDir: 'desc', responsive: 4,
+    headerTooltip: '連續在主榜的交易日數；觀察清單則顯示最近 10 個交易日內離榜的日期', sorter: (_a, _b, x, y) => tenureSort(x.getData()) - tenureSort(y.getData()), formatter: (c) => tenureCell(c.getData()) });
   const starCell = (t) => (state.watch.has(t) ? '<span class="star on" title="已加入自選">★</span>' : '<span class="star" title="未加入自選">☆</span>');
 
   function buildStockTable() {
@@ -797,6 +830,7 @@
         { title: '市值', field: 'mkt_cap', width: 96, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 5, formatter: (c) => usd(c.getValue()) },
         { title: '日成交額', field: 'dollar_vol', width: 110, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 5,
           headerTooltip: '20 日平均成交金額', formatter: (c) => usd(c.getValue()) },
+        tenureColumn(),
         { title: '自選', field: 'ticker', width: 60, headerSort: false, hozAlign: 'center', headerHozAlign: 'center', responsive: 4, formatter: (c) => starCell(c.getValue()) },
         { title: '產業', field: 'sector', width: 116, responsive: 6, formatter: (c) => esc(c.getValue() || '—') },
         { title: '大戶', field: 'smart_score', width: 138, sorter: 'number', responsive: 4,
@@ -869,6 +903,7 @@
         { title: '市值', field: 'mkt_cap', width: 124, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 4, formatter: (c) => twd(c.getValue()) },
         { title: '日成交值', field: 'dollar_vol', width: 124, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', responsive: 5,
           headerTooltip: '20 日平均成交值', formatter: (c) => twd(c.getValue()) },
+        tenureColumn(),
         { title: '自選', field: 'ticker', width: 60, headerSort: false, hozAlign: 'center', headerHozAlign: 'center', responsive: 4, formatter: (c) => starCell(c.getValue()) },
         { title: '產業', field: 'sector', width: 116, responsive: 6, formatter: (c) => esc(c.getValue() || '—') },
         { title: '訊號與風險', field: 'flags', minWidth: 180, widthGrow: 2, headerSort: false, responsive: 3, formatter: (c) => chips(c.getValue()) },
@@ -901,6 +936,7 @@
       ${pillar(1, '驗證', d.validated, d.scoring_version === 'tw-revenue-v3' ? `實際連續 ${nf(d.revenue_streak_months)} 個月營收年增為正；已取得 ${nf(d.revenue_months)} 個月連續歷史。近三個月合計年增 ${spct(d.rev_3m_yoy, 1)}，比前三個月${isNum(d.rev_accel) ? '變化 ' + (d.rev_accel * 100).toFixed(1) + ' 個百分點' : '尚無法比較'}。` : '舊版僅使用單月與累計年增作代理，尚不能判斷連續成長；請等待新版爬蟲更新。')}
       ${pillar(2, '進場', d.accessibility, `市值 ${twd(d.mkt_cap)}，20 日平均成交值 ${twd(d.dollar_vol)}，股價 NT$${nf(d.price, 2)}。`)}
       ${pillar(3, '擁擠', d.attention, `只看 20 日平均成交值 ${twd(d.dollar_vol)}。這一項越高，總分被扣得越多。`, isNum(d.attention) ? `比約 ${Math.round(clamp(d.attention))}% 的股票更擁擠。` : '')}
+      ${tenureSection(d)}
       <div class="d-section" id="research-card"></div>
       <div class="d-section"><h3>我的筆記</h3><div id="watch-box"></div></div>
       <div class="d-section"><h3>法人與內部人</h3>
@@ -1105,6 +1141,7 @@
       ${pillar(1, '驗證', d.validated, `連續 ${nf(d.rev_streak)} 季營收季增，${marginLabel} ${pct(margin)}。${financial ? '金融業以淨利率衡量獲利能力。' : ''}`, isNum(margin) ? '' : `目前缺少${marginLabel}資料，請留意資料完整度。`)}
       ${pillar(2, '進場', d.accessibility, `市值 ${usd(d.mkt_cap)}，20 日平均成交額 ${usd(d.dollar_vol)}，股價 $${nf(d.price, 2)}。`)}
       ${pillar(3, '擁擠', d.attention, `Hacker News 近 30 天 ${isNum(d.hn_mentions) ? nf(d.hn_mentions) + ' 則' : '沒有資料'}，20 日平均成交額 ${usd(d.dollar_vol)}。這一項越高，總分被扣得越多。`, isNum(d.attention) ? `比約 ${Math.round(clamp(d.attention))}% 的股票更擁擠。目前沒有分析師與法人資料。` : '')}
+      ${tenureSection(d)}
       <div class="d-section" id="research-card"></div>
       <div class="d-section"><h3>我的筆記</h3><div id="watch-box"></div></div>
       <div class="d-section"><h3>大戶動向</h3><div id="smart-box"><p class="chart-note">載入中…</p></div></div>

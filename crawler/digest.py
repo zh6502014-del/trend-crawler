@@ -119,7 +119,30 @@ def new_lights(row: dict, prev: dict) -> list[str]:
     return [label for k, label in LIGHTS.items() if k in row["flags"] and k not in prev["flags"]]
 
 
-def watch_lines(watch: list[str], today: dict, prev: dict, smart: dict) -> list[str]:
+LEFT_WHY = {"no_data": "當天沒有評分資料", "data": "財報或營收資料不足", "price": "股價低於門檻", "volume": "成交值低於門檻", "cap_low": "市值低於門檻",
+            "cap_high": "市值超過上限", "score": "分數下降", "outranked": "名次被其他股票擠下"}
+LEFT_DRIVER = {"growth": "成長", "validated": "驗證", "accessibility": "進場", "attention": "擁擠上升"}
+
+
+def left_reasons(store, view: str, as_of, watch: list[str], today: dict, prev: dict) -> dict[str, str]:
+    """{ticker: why} for watchlist names that left the main board on `as_of` (views board_tenure / tw_board_tenure). Never fatal."""
+    gone = sorted(t for t in watch if (prev.get(t) or {}).get("board") in MAIN_BOARDS and (today.get(t) or {}).get("board") not in (None, *MAIN_BOARDS))
+    if not gone:
+        return {}
+    try:
+        rows = store.select(view, {"select": "ticker,left_on,reason,driver", "ticker": "in.(" + ",".join(gone) + ")"})
+    except Exception as e:  # noqa: BLE001
+        print(f"  digest: reasons for leaving the board skipped ({str(e)[:80]})")
+        return {}
+    out = {}
+    for r in rows:
+        if str(r.get("left_on"))[:10] == str(as_of)[:10] and r.get("reason") in LEFT_WHY:
+            by = LEFT_DRIVER.get(r.get("driver")) if r["reason"] == "score" else None
+            out[r["ticker"]] = LEFT_WHY[r["reason"]] + (f"，主要是{by}" if by else "")
+    return out
+
+
+def watch_lines(watch: list[str], today: dict, prev: dict, smart: dict, why: dict | None = None) -> list[str]:
     """One line per watchlist name that did something worth a message. today/prev: {ticker: row} on ANY board."""
     tags = {"insider_cluster": "內部人群買", "insider_buy": "內部人買進", "activist_13d": "13D", "new_5pct": "新5%持有人"}
     out = []
@@ -132,7 +155,8 @@ def watch_lines(watch: list[str], today: dict, prev: dict, smart: dict) -> list[
         if p.get("score") is not None and abs(r["score"] - p["score"]) >= WATCH_MOVE:
             bits.append(f"分數 {p['score']:.0f}→{r['score']:.0f}")
         if p.get("board") and p["board"] != r.get("board"):
-            bits.append("進入主榜" if r.get("board") in MAIN_BOARDS else "掉出主榜")
+            left = f"掉出主榜（{why[t]}）" if (why or {}).get(t) else "掉出主榜"
+            bits.append("進入主榜" if r.get("board") in MAIN_BOARDS else left)
         lit = new_lights(r, p)
         if lit:
             bits.append("新亮燈：" + "、".join(lit))
@@ -342,7 +366,7 @@ def taiwan_section(store, today: dt.date, watch: list[str], alerts: list[dict]) 
             rev_msgs = revenue_lines(sc, sp, fl, {r["ticker"]: r.get("name") for r in cur}, set(watch))
         except Exception as e:  # noqa: BLE001
             print(f"  digest: revenue announcements skipped ({str(e)[:80]})")
-    lines = tw_lines(cur, prev, watch_lines(watch, wt, wp, {}), rev_msgs)
+    lines = tw_lines(cur, prev, watch_lines(watch, wt, wp, {}, left_reasons(store, "tw_board_tenure", dates[0], watch, wt, wp)), rev_msgs)
     return ({"as_of": str(dates[0])[:10], "lines": lines} if lines else None), fired
 
 
@@ -412,7 +436,8 @@ def run_digest(store, today: dt.date | None = None, market: str | None = None) -
     latest = macro_latest(store, today)
     macro_alerts = [a for a in alerts if is_macro(a["ticker"]) and market in (MACRO_ALERTS[a["ticker"]][2], "both")]
     fired += check_alerts(macro_alerts, {t: {"level": latest[MACRO_ALERTS[t][0]][1]} for t in MACRO_ALERTS if MACRO_ALERTS[t][0] in latest})
-    text = compose(cur, prev, smart, raises, as_of, watch_lines([t for t in watch if not is_tw(t) and not is_macro(t)], wt, wp, smart), fired, tw, macro_lines(latest, market))
+    us_watch = [t for t in watch if not is_tw(t) and not is_macro(t)]
+    text = compose(cur, prev, smart, raises, as_of, watch_lines(us_watch, wt, wp, smart, left_reasons(store, "board_tenure", as_of, us_watch, wt, wp)), fired, tw, macro_lines(latest, market))
     if not text:
         return {"sent": False, "reason": "nothing new"}
     sent, errors, skipped = [], {}, {}

@@ -7,6 +7,9 @@ function fixture(options) {
   window.__data = {
     latest_board:rows,
     tw_latest_board:[{...rows[1],ticker:'2330',name:'台積電（模擬）',as_of:'2026-10-16',board:'tw_main',rank:1,exchange:'TWSE',price:1000,mkt_cap:26e12,rev_cum_yoy:.3,inst_20d:.12,flags:['inst_buy']},{...rows[2],ticker:'2317',name:'鴻海（模擬）',as_of:'2026-10-16',board:'tw_main',rank:2,exchange:'TWSE',price:210,flags:[]}],
+    board_tenure:[{ticker:'FINB',on_board:true,days:12,since:'2026-10-01',capped:false,days_20:15},{ticker:'ROBT',on_board:true,days:49,since:'2026-08-10',capped:true,days_20:20},{ticker:'MDTX',on_board:true,days:3,since:'2026-10-14',capped:false,days_20:3,as_of:'2026-10-01'},
+      {ticker:'WAVE',on_board:false,days:9,since:'2026-10-02',capped:false,days_20:9,left_on:'2026-10-15',days_off:2,last_rank:140,last_score:47.2,left_score:41.9,reason:'score',driver:'growth'}].map(x=>({as_of:options.oldUs?'2026-10-09':'2026-10-16',...x})),
+    tw_board_tenure:[{ticker:'2330',as_of:'2026-10-16',on_board:true,days:7,since:'2026-10-07',capped:false,days_20:18}],
     latest_fundraises:[{accession:'raise-1',cik:'123',issuer:'New Robotics Labs',portal:'Example Portal',filed_at:'2026-10-15',deadline:'2099-11-20',target_amount:500000,max_amount:2000000,revenue:750000,revenue_prior:500000,net_income:-150000,cash:600000,employees:10}],
     crawl_runs:[{status:'ok',started_at:stamp,finished_at:stamp,stats:{public:{status:'ok',fundamentals:{expired:0},attention:{failed:0}},formc:{status:'ok'}}}],
     smart_money:[{ticker:'ROBT',score:30,tags:['insider_cluster'],buyers_30d:3,buy_value_30d:550000}],
