@@ -29,6 +29,11 @@ import requests
 
 HORIZONS = (1, 3, 6)          # months ahead
 FACTORS = ("cheap", "growth", "growth_cheap", "psg")
+# Candidates registered in HYPOTHESES.md on 2026-12-24, before any result was seen. Do not edit the rules after a run.
+CANDIDATES = ("near_high", "rev_surprise", "high_surprise")
+MIN_IC, MIN_POS_SHARE = 0.03, 0.60
+TW_ROUND_TRIP = 0.00585       # 0.1425% fee x 2 + 0.3% tax, no discount
+PLACEBO_DRAWS = 200
 OUT_DIR = "backtest/results"
 
 
@@ -117,6 +122,68 @@ def attach_forward(panel: pd.DataFrame, price: pd.DataFrame, dates: list[dt.date
     return p
 
 
+def add_candidates(df: pd.DataFrame) -> pd.DataFrame:
+    """One date. high_surprise = average rank of the two, only for names that have both."""
+    d = df.copy()
+    d["high_surprise"] = (_rank(d["near_high"]) + _rank(d["rev_surprise"])) / 2
+    return d
+
+
+def _monthly(panel: pd.DataFrame, factor: str, col: str = "fwd_1m", cost: float = TW_ROUND_TRIP) -> pd.DataFrame:
+    """Per month: rank IC, and the top fifth's return above the average stock after paying for the names replaced."""
+    rows, held = [], set()
+    for d, g in panel.dropna(subset=[factor, col]).groupby("date"):
+        if len(g) < 50:
+            continue
+        top = g[_rank(g[factor].rank(method="first")) > 0.8]
+        names = set(top["ticker"])
+        turnover = 1 - len(names & held) / len(names)
+        held = names
+        rows.append({"date": d, "ic": spearman(g[factor], g[col]), "turnover": turnover,
+                     "net": top[col].mean() - g[col].mean() - turnover * cost})
+    return pd.DataFrame(rows, columns=["date", "ic", "turnover", "net"])
+
+
+def judge(months: pd.DataFrame) -> dict:
+    """The pass rule of HYPOTHESES.md: both halves need mean IC > 0 and a positive after-cost edge;
+    over the whole period mean IC >= 0.03 and at least 60% of the months positive."""
+    if len(months) < 24:
+        return {"months": int(len(months)), "passed": False, "reason": "fewer than 24 months"}
+    mid = len(months) // 2
+    halves = [{"from": str(h["date"].iloc[0]), "to": str(h["date"].iloc[-1]), "months": int(len(h)),
+               "ic_mean": round(float(h["ic"].mean()), 4), "ic_pos_share": round(float((h["ic"] > 0).mean()), 3),
+               "top_fifth_net": round(float(h["net"].mean()), 4)} for h in (months.iloc[:mid], months.iloc[mid:])]
+    ic, pos = float(months["ic"].mean()), float((months["ic"] > 0).mean())
+    ok = (all(h["ic_mean"] > 0 and h["top_fifth_net"] > 0 for h in halves) and ic >= MIN_IC and pos >= MIN_POS_SHARE)
+    return {"months": int(len(months)), "ic_mean": round(ic, 4), "ic_pos_share": round(pos, 3),
+            "turnover": round(float(months["turnover"].mean()), 3), "halves": halves, "passed": bool(ok)}
+
+
+def placebo_pass_rate(panel: pd.DataFrame, factor: str, draws: int = PLACEBO_DRAWS, seed: int = 20261224) -> float:
+    """How often the same rule passes a meaningless factor (values shuffled between stocks within each month)."""
+    rng = np.random.default_rng(seed)
+    months = [(d, g[factor].to_numpy(), g["fwd_1m"].to_numpy()) for d, g in panel.dropna(subset=[factor, "fwd_1m"]).groupby("date") if len(g) >= 50]
+    if len(months) < 24:
+        return float("nan")
+    hits = 0
+    ranks = [(d, pd.Series(r).rank().to_numpy(), r) for d, _, r in months]
+    for _ in range(draws):
+        rows = []
+        for d, rr, r in ranks:
+            fake = rng.permutation(len(r))
+            ic = float(np.corrcoef(fake, rr)[0, 1])
+            top = fake >= 0.8 * len(r)
+            rows.append({"date": d, "ic": ic, "turnover": 0.8, "net": r[top].mean() - r.mean() - 0.8 * TW_ROUND_TRIP})
+        hits += judge(pd.DataFrame(rows))["passed"]
+    return round(hits / draws, 3)
+
+
+def evaluate_candidates(panel: pd.DataFrame, factors=CANDIDATES) -> dict:
+    out = {f: judge(_monthly(panel, f)) for f in factors}
+    return {"rule": {"min_ic": MIN_IC, "min_pos_share": MIN_POS_SHARE, "round_trip": TW_ROUND_TRIP},
+            "placebo_pass_rate": placebo_pass_rate(panel, factors[-1]), "factors": out}
+
+
 def write_result(name: str, result: dict) -> None:
     os.makedirs(OUT_DIR, exist_ok=True)
     result["generated"] = dt.datetime.now(dt.timezone.utc).isoformat()
@@ -176,6 +243,28 @@ def fetch_mops_month(year: int, month: int, session=None) -> dict:
     return out
 
 
+def near_high(price: pd.DataFrame, code: str, dates: list[dt.date], d: dt.date) -> float:
+    """Close / highest month-end close of the last 13 month-ends (today included). 1.0 = at the high.
+    An approximation of the 52-week high: month-end closes only, so nothing extra has to be downloaded."""
+    i = dates.index(d)
+    if i < 12:
+        return np.nan
+    window = price.loc[code, dates[i - 12:i + 1]]
+    return float(window.iloc[-1] / window.max()) if window.notna().all() else np.nan
+
+
+def rev_surprise(rev: dict, code: str, months: list[tuple]) -> float:
+    """Latest published month's growth versus this company's own habit: (g1 - mean(g2..g13)) / sd(g2..g13), g = log yoy."""
+    g = []
+    for ym in months[:13]:
+        cur, ly = rev.get(ym, {}).get(code, (None, None))
+        if not cur or not ly or cur <= 0 or ly <= 0:
+            return np.nan
+        g.append(np.log(cur / ly))
+    sd = float(np.std(g[1:], ddof=1)) if len(g) == 13 else 0.0
+    return float(np.clip((g[0] - np.mean(g[1:])) / sd, -10, 10)) if sd > 1e-6 else np.nan
+
+
 def tw_panel(rev: dict, bars: dict, shares: dict, dates: list[dt.date]) -> tuple[pd.DataFrame, pd.DataFrame]:
     """rev: {(y, m): {code: (cur, last_year)}}, bars: {date: {code: [close, shares, value, issued]}}."""
     price = pd.DataFrame({d: {k: v[0] for k, v in bars[d].items() if k != "_TAIEX"} for d in dates})
@@ -211,7 +300,8 @@ def tw_panel(rev: dict, bars: dict, shares: dict, dates: list[dt.date]) -> tuple
             cap = px * sh
             if not 1.6e9 <= cap <= 3.2e11:
                 continue
-            rows.append({"date": d, "ticker": code, "ps": cap / (ttm * 1000.0), "growth": cur3 / ly3 - 1})
+            rows.append({"date": d, "ticker": code, "ps": cap / (ttm * 1000.0), "growth": cur3 / ly3 - 1,
+                         "near_high": near_high(price, code, dates, d), "rev_surprise": rev_surprise(rev, code, months)})
     return pd.DataFrame(rows), price
 
 
@@ -245,7 +335,11 @@ def run_tw() -> int:
     _, shares_map, _ = tw.load_fundamentals(s)
     panel, price = tw_panel(rev, bars, shares_map, real_dates)
     panel = attach_forward(panel, price, real_dates)
-    panel = pd.concat([add_factors(g) for _, g in panel.groupby("date")])
+    panel = pd.concat([add_candidates(add_factors(g)) for _, g in panel.groupby("date")])
+    write_result("tw_candidates", {"market": "tw", "registered": "HYPOTHESES.md (2026-12-24)", "summary": evaluate_candidates(panel),
+                                   "limits": ["universe = companies listed today (survivorship bias)",
+                                              "12-month high uses month-end closes, not adjusted for dividends, splits or capital reductions",
+                                              "trades at the month-end close, no slippage"]})
     result = {"market": "tw", "dates": [str(d) for d in real_dates], "rows": int(len(panel)),
               "summary": evaluate(panel),
               "limits": ["universe = companies listed today (survivorship bias)", "prices are not adjusted for dividends",

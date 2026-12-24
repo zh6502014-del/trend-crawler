@@ -215,6 +215,8 @@ create table if not exists public.report_card (as_of date not null, horizon int 
 alter table public.report_card add column if not exists top10_ret numeric;
 alter table public.report_card add column if not exists board_ret numeric;
 alter table public.report_card add column if not exists edge_board numeric;
+alter table public.report_card add column if not exists rand_pct numeric;
+alter table public.report_card add column if not exists rand_p95 numeric;
 alter table public.report_card enable row level security;
 drop policy if exists read_authenticated on public.report_card;
 create policy read_authenticated on public.report_card for select to authenticated using (true);

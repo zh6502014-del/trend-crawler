@@ -10,13 +10,43 @@ from __future__ import annotations
 import datetime as dt
 import os
 
+import numpy as np
+
 TOP_N = 20
 HORIZONS = (5, 20)
 LOOKBACK_DAYS = 150
+RANDOM_DRAWS = 1000
+RANDOM_COLS = ("rand_pct", "rand_p95")   # need migrations/20261224_report_random_control.sql
 
 
 def _d(v) -> dt.date:
     return v if isinstance(v, dt.date) else dt.date.fromisoformat(str(v)[:10])
+
+
+def random_control(top_avg: float, board: list[float], n: int, seed: int, draws: int = RANDOM_DRAWS) -> dict:
+    """Blind-pick control: draw `n` different names from the same day's board `draws` times.
+
+    rand_pct = share of blind picks the real list beat (0.5 = no better than chance; ties count half);
+    rand_p95 = the return only the luckiest 5% of blind picks reached. Seeded, so a re-run gives the same numbers."""
+    b = np.asarray(board, dtype=float)
+    if n < 1 or len(b) < max(20, 2 * n):
+        return {}
+    order = np.argsort(np.random.default_rng(seed).random((draws, len(b))), axis=1)[:, :n]
+    avgs = b[order].mean(axis=1)
+    same = np.isclose(avgs, top_avg, rtol=0, atol=1e-12)
+    return {"rand_pct": round(float(((avgs < top_avg) & ~same).mean() + same.mean() / 2), 4),
+            "rand_p95": round(float(np.quantile(avgs, 0.95)), 4)}
+
+
+def save_report(store, table: str, rows: list[dict]) -> None:
+    """Upsert; when the random-control columns do not exist yet, save the rest so the report keeps working."""
+    try:
+        store.upsert(table, rows, "as_of,horizon")
+    except Exception as e:  # noqa: BLE001
+        if not any(c in str(e) for c in RANDOM_COLS):
+            raise
+        print(f"  report: {table} has no random-control columns yet; run migrations/20261224_report_random_control.sql")
+        store.upsert(table, [{k: v for k, v in r.items() if k not in RANDOM_COLS} for r in rows], "as_of,horizon")
 
 
 def compute_report(cohorts: dict, closes: dict, horizons=HORIZONS, boards: dict | None = None, bench: str = "SPY") -> list[dict]:
@@ -54,6 +84,7 @@ def compute_report(cohorts: dict, closes: dict, horizons=HORIZONS, boards: dict 
                 bret = sum(allb) / len(allb)
                 extra["board_ret"] = round(bret, 4)
                 extra["edge_board"] = round(avg - bret, 4)
+                extra.update(random_control(avg, allb, len(rets), seed=as_of.toordinal() * 100 + h))
             out.append({**extra,
                 "as_of": as_of.isoformat(), "horizon": h, "n": len(rets), "avg_ret": round(avg, 4),
                 "spy_ret": round(spy, 4), "excess": round(avg - spy, 4),
@@ -160,7 +191,7 @@ def run_report(store, today: dt.date | None = None) -> dict:
     buckets = save_buckets(store, board_scores, closes, "SPY", "us")
     if out:
         try:
-            store.upsert("report_card", out, "as_of,horizon")
+            save_report(store, "report_card", out)
         except Exception as e:  # new columns not created yet → keep the original report working
             print(f"  report: new columns missing ({str(e)[:80]}); saving basic fields. Run the latest schema.sql.")
             base = ("as_of", "horizon", "n", "avg_ret", "spy_ret", "excess", "hit_rate", "best", "best_ret", "worst", "worst_ret", "exit_day")
@@ -193,6 +224,6 @@ def run_tw_report(store, today: dt.date | None = None) -> dict:
     out = compute_report(cohorts, closes, boards=boards, bench=BENCH)
     buckets = save_buckets(store, board_scores, closes, BENCH, "tw")
     if out:
-        store.upsert("tw_report_card", out, "as_of,horizon")
+        save_report(store, "tw_report_card", out)
     print(f"  tw report: {len(cohorts)} cohorts, {len(out)} rows, {buckets} bucket rows")
     return {"cohorts": len(cohorts), "rows": len(out), "bucket_rows": buckets}

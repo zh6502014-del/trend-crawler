@@ -603,6 +603,16 @@
 
   // ── report card ─────────────────────────────────────────────────────────
   const pct1 = (v) => (isNum(v) ? (v > 0 ? '+' : '') + (v * 100).toFixed(1) + '%' : '—');
+  // Assumed round-trip cost when a whole list is bought and later sold. Taiwan: 0.1425% fee x 2 + 0.3% tax, no discount.
+  // US: an allowance for bid-ask spread, not a measured number. Keep in step with ROUND_TRIP in the LINE webhook.
+  const ROUND_TRIP = { tw: 0.00585, us: 0.002 };
+  // How many lists do not overlap in time (each starts on or after the previous one's exit day).
+  function independentRuns(rows) {
+    let end = '', n = 0;
+    rows.filter((x) => x.exit_day).map((x) => [String(x.as_of), String(x.exit_day)]).sort((a, b) => (a[0] < b[0] ? -1 : 1))
+      .forEach(([from, to]) => { if (from >= end) { n += 1; end = to; } });
+    return n;
+  }
   async function loadReport(tw = false) {
     const bn = tw ? '加權指數' : 'SPY';
     const key = tw ? 'tw' : 'us';
@@ -625,11 +635,17 @@
       if (!r.length) return `<div class="rc-card"><h4>${hz} 個交易日後</h4><p class="muted">尚無足夠資料</p></div>`;
       const avg = (k) => r.reduce((s, x) => s + Number(x[k]), 0) / r.length;
       const win = r.filter((x) => Number(x.excess) > 0).length / r.length;
+      const runs = independentRuns(r);
+      const net = avg('excess') - ROUND_TRIP[key];
+      const rnd = r.filter((x) => x.rand_pct != null);
       return `<div class="rc-card"><h4>${hz} 個交易日後</h4>
         <div class="rc-big ${avg('excess') >= 0 ? 'up' : 'down'}">${pct1(avg('excess'))}</div>
         <div class="muted">平均超額報酬（對比 ${bn}）</div>
-        <ul><li>平均報酬 ${pct1(avg('avg_ret'))}，${bn} ${pct1(avg('spy_ret'))}</li>
-        ${r.some((x) => x.edge_board != null) ? `<li>對比整個主榜平均（等於隨機選股）：${pct1(r.filter((x) => x.edge_board != null).reduce((a, x) => a + Number(x.edge_board), 0) / r.filter((x) => x.edge_board != null).length)}</li>` : ''}
+        <ul><li><b>扣成本後超額 ${pct1(net)}</b>（假設來回 ${(ROUND_TRIP[key] * 100).toFixed(tw ? 3 : 1)}%${tw ? '，手續費無折扣' : '，粗估價差'}）</li>
+        ${rnd.length ? `<li>隨機對照：平均贏過 ${Math.round(rnd.reduce((a, x) => a + Number(x.rand_pct), 0) / rnd.length * 100)}% 的亂選組合（50% 等於沒有選股能力）</li>` : ''}
+        ${runs ? `<li>期間不重疊的榜單只有 ${runs} 份${runs < 12 ? '，<b>樣本還太少</b>' : ''}</li>` : ''}
+        <li>平均報酬 ${pct1(avg('avg_ret'))}，${bn} ${pct1(avg('spy_ret'))}</li>
+        ${r.some((x) => x.edge_board != null) ? `<li>對比整個主榜平均：${pct1(r.filter((x) => x.edge_board != null).reduce((a, x) => a + Number(x.edge_board), 0) / r.filter((x) => x.edge_board != null).length)}</li>` : ''}
         ${r.some((x) => x.top10_ret != null) ? `<li>前 10 名平均報酬 ${pct1(r.filter((x) => x.top10_ret != null).reduce((a, x) => a + Number(x.top10_ret), 0) / r.filter((x) => x.top10_ret != null).length)}</li>` : ''}
         <li>${r.length} 份榜單中，${Math.round(win * 100)}% 贏過 ${bn}</li>
         <li>平均每份榜單有 ${Math.round(avg('hit_rate') * 100)}% 的股票贏過 ${bn}</li></ul></div>`;

@@ -66,6 +66,14 @@ GitHub → Actions → daily-crawl → Run workflow，勾選 `full_refresh`。�
 - **換自己的股票池**：放一個 `universe.csv`（欄位 `ticker,name,cik`；SEC 基本面需要 CIK），把 `UNIVERSE_SOURCE` 設成 `csv`。
 - **本機試跑**：`pip install -r crawler/requirements.txt`，設好環境變數後 `python -m crawler.run --only public --dry-run`（不寫資料庫，仍會呼叫外部資料來源）。測試：`python -m pytest -q`。
 
+## 成績單的三個檢查
+
+- **扣成本後超額**：假設每份榜單買進、到期全賣。台股來回 0.585%（手續費無折扣＋證交稅），美股 0.2%（粗估價差，不是實測）。
+- **隨機對照**：同一天從主榜隨機抽相同檔數 1,000 次，看前 20 名贏過多少比例；50% 等於沒有選股能力。上線前先執行 `supabase/migrations/20261224_report_random_control.sql`；沒執行時這一行不顯示，其他照常。
+- **不重疊榜單數**：相鄰榜單高度重疊，這個數字才接近真正的獨立樣本數。
+
+候選因子先登記在 `HYPOTHESES.md` 再跑回測（Actions → backtest，結果在 `backtest/results/tw_candidates.json`）。
+
 ## 累積 8 週後：第一次回測
 
 這個工具有沒有用，要靠歷史快照回答。看「分數越高的那一群，之後 4 週的右尾（最好的那幾檔）有沒有比較厚」，而不是平均報酬：

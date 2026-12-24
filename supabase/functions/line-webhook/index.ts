@@ -256,7 +256,19 @@ export const CROWD_WEIGHT = 0.6;   // crawler/config.py CROWD_WEIGHT
 const PILLAR_FLOOR = 2;            // crawler/config.py FLOOR (0.02) on the 0–100 scale; the score clips each pillar to it
 // Report card: top-20 lists and score buckets, with sample sizes and honest caveats.
 const BUCKET_ORDER = ["80+", "70-79", "60-69", "<60"];
-export function reportModel(rows, buckets) {
+// Assumed round trip when a whole list is bought and later sold; keep in step with ROUND_TRIP in docs/app.js.
+export const ROUND_TRIP = { tw: 0.00585, us: 0.002 };
+const pctFine = (v) => (v == null || !isFinite(v) ? "—" : (v > 0 ? "+" : "") + (v * 100).toFixed(1) + "%");
+// lists that do not overlap in time: each starts on or after the previous one's exit day
+export function independentRuns(rows) {
+  let end = "", n = 0;
+  const spans = (rows || []).filter((r) => r.exit_day).map((r) => [String(r.as_of).slice(0, 10), String(r.exit_day).slice(0, 10)]).sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  for (const [from, to] of spans) if (from >= end) { n += 1; end = to; }
+  return n;
+}
+const checkLine = (H) => [`扣成本後超額 ${pctFine(H.top.net)}`, H.top.rand != null ? `贏過 ${Math.round(H.top.rand * 100)}% 亂選組合` : null, H.runs ? `不重疊榜單 ${H.runs} 份` : null].filter(Boolean).join("・");
+const costNote = (tw) => `扣成本：假設每份榜單買進、到期全賣，來回 ${tw ? "0.585%（手續費無折扣＋證交稅）" : "0.2%（粗估價差）"}。亂選組合：同一天從主榜隨機抽相同檔數，50% 等於沒有選股能力。`;
+export function reportModel(rows, buckets, cost = 0) {
   const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
   const finite = (v) => v != null && isFinite(v);
   const horizons = [], cautions = [];
@@ -266,9 +278,11 @@ export function reportModel(rows, buckets) {
     if (!rs.length && !bs.length) continue;
     const dates = new Set([...rs.map((r) => String(r.as_of).slice(0, 10)), ...bs.map((r) => String(r.as_of).slice(0, 10))]).size;
     const benchAvg = mean(rs.map((r) => Number(r.spy_ret)).filter(finite));
-    const H = { h, dates, short: dates < 20, benchAvg, top: null, buckets: [] };
+    const H = { h, dates, short: dates < 20, benchAvg, top: null, buckets: [], runs: independentRuns(rs) };
     if (rs.length) {
-      H.top = { avg: mean(rs.map((r) => Number(r.avg_ret)).filter(finite)), exc: mean(rs.map((r) => Number(r.excess)).filter(finite)), hit: mean(rs.map((r) => Number(r.hit_rate)).filter(finite)) };
+      H.top = { avg: mean(rs.map((r) => Number(r.avg_ret)).filter(finite)), exc: mean(rs.map((r) => Number(r.excess)).filter(finite)), hit: mean(rs.map((r) => Number(r.hit_rate)).filter(finite)),
+        rand: mean(rs.filter((r) => r.rand_pct != null).map((r) => Number(r.rand_pct)).filter(finite)) };
+      H.top.net = H.top.exc == null ? null : H.top.exc - cost;
     }
     const byBucket = new Map();
     for (const r of bs) {
@@ -293,21 +307,21 @@ const REPORT_NOTE = "相鄰日的榜單高度重疊，同一檔會重複計入�
 const cautionText = (c, bench) => `${c.h} 日後：${bench}同期平均 ${pct(c.benchAvg)}，這段期間行情${c.bullish ? "偏多" : "偏空"}，各組都容易被大盤帶著走，看「超額」比看「平均」準。`;
 
 export function reportSummary(rows, buckets, bench, pre = "") {
-  const m = reportModel(rows, buckets);
+  const tw = pre === "台股", m = reportModel(rows, buckets, ROUND_TRIP[tw ? "tw" : "us"]);
   if (!m.horizons.length) return `${pre}成績單還沒有資料，要累積 5 個交易日以上。`;
   const lines = [];
   for (const H of m.horizons) {
     lines.push(`【${H.h} 日後】樣本 ${H.dates} 個榜單日${H.short ? "（樣本短）" : ""}`);
-    if (H.top) lines.push(`前 20 名　平均 ${pct(H.top.avg)}　${bench} ${pct(H.benchAvg)}　超額 ${pct(H.top.exc)}　勝率 ${pct(H.top.hit, false)}`);
+    if (H.top) lines.push(`前 20 名　平均 ${pct(H.top.avg)}　${bench} ${pct(H.benchAvg)}　超額 ${pct(H.top.exc)}　勝率 ${pct(H.top.hit, false)}`, checkLine(H));
     for (const b of H.buckets) lines.push(`分數 ${b.name}　平均 ${pct(b.avg)}　超額 ${pct(b.exc)}　勝率 ${pct(b.hit, false)}　${b.days} 日 ${b.n} 筆${b.few ? "（太少）" : ""}`);
     lines.push("");
   }
-  const note = [REPORT_NOTE, ...m.cautions.map((c) => cautionText(c, bench))];
+  const note = [costNote(tw), REPORT_NOTE, ...m.cautions.map((c) => cautionText(c, bench))];
   return `${pre}成績單：分數級距（主榜，每日收盤價）\n` + lines.join("\n").trimEnd() + "\n\n提醒：" + note.join("\n");
 }
 
 export function reportCard(rows, buckets, bench, pre = "") {
-  const m = reportModel(rows, buckets);
+  const tw = pre === "台股", m = reportModel(rows, buckets, ROUND_TRIP[tw ? "tw" : "us"]);
   if (!m.horizons.length) return { type: "text", text: `${pre}成績單還沒有資料，要累積 5 個交易日以上。` };
   const body = titleBlock(`${pre}成績單`, `主榜分數級距，每日收盤價，基準 ${bench}`);
   for (const H of m.horizons) {
@@ -316,11 +330,11 @@ export function reportCard(rows, buckets, bench, pre = "") {
     body.push(cells([txt("組別", { size: "xxs", flex: 3, color: MUTE }), ...["平均", "超額", "勝率", "筆數"].map((t) => colCell(t, { size: "xxs", color: MUTE }))]));
     if (H.top) body.push(cells([txt("前 20 名", { size: "xs", flex: 3, weight: "bold", color: FG }), colCell(pct(H.top.avg), { color: signColor(H.top.avg) }), colCell(pct(H.top.exc), { color: signColor(H.top.exc) }), colCell(pct(H.top.hit, false)), colCell("—", { color: MUTE })]));
     for (const b of H.buckets) body.push(cells([txt(`分數 ${b.name}`, { size: "xs", flex: 3, color: FG }), colCell(pct(b.avg), { color: signColor(b.avg) }), colCell(pct(b.exc), { color: signColor(b.exc) }), colCell(pct(b.hit, false)), colCell(String(b.n), { color: b.few ? WARN : MUTE })]));
-    if (H.top) body.push(noteTxt(`${bench} 同期平均 ${pct(H.benchAvg)}`, { margin: "sm" }));
+    if (H.top) body.push(noteTxt(checkLine(H), { margin: "sm", color: FG, wrap: true }), noteTxt(`${bench} 同期平均 ${pct(H.benchAvg)}`, { margin: "sm" }));
   }
   body.push(rule(), noteTxt("橘色筆數＝樣本太少（不到 30 筆），別當結論。", { margin: "none" }));
   m.cautions.forEach((c) => body.push(noteTxt(cautionText(c, bench))));
-  body.push(noteTxt(REPORT_NOTE));
+  body.push(noteTxt(costNote(tw)), noteTxt(REPORT_NOTE));
   return flex(`${pre}成績單`, bubble(body));
 }
 

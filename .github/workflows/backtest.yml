@@ -3,12 +3,19 @@ name: backtest
 # Manual: valuation backtest (price-to-sales and growth) for the US and Taiwan. Writes backtest/results/*.json.
 on:
   workflow_dispatch:
+    inputs:
+      market:
+        description: Which market to run
+        type: choice
+        options: [tw, us, both]
+        default: tw
 
 permissions:
   contents: write
 
 jobs:
   tw:
+    if: inputs.market != 'us'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -29,6 +36,7 @@ jobs:
           git pull --rebase -q || true
           git push
   us:
+    if: inputs.market != 'tw'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:

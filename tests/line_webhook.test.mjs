@@ -398,6 +398,19 @@ test("report summary: buckets with sample sizes and honest caveats", async () =>
   assert.ok(!/偏多|偏空/.test(quiet));
 });
 
+test("report: after-cost excess, random control and non-overlapping lists", async () => {
+  const { reportSummary, reportModel, reportCard, independentRuns, ROUND_TRIP } = await import("../supabase/functions/line-webhook/index.ts");
+  const mk = (as_of, exit_day, rand_pct) => ({ as_of, exit_day, horizon: 5, avg_ret: 0.02, spy_ret: 0.01, excess: 0.01, hit_rate: 0.6, rand_pct });
+  const rows = [mk("2026-10-08", "2026-10-15", 0.8), mk("2026-10-01", "2026-10-08", 0.6), mk("2026-10-02", "2026-10-09", null)];
+  assert.equal(independentRuns(rows), 2);
+  assert.equal(independentRuns([{ as_of: "2026-10-01" }]), 0);
+  assert.ok(Math.abs(reportModel(rows, [], ROUND_TRIP.tw).horizons[0].top.net - 0.00415) < 1e-9);
+  assert.match(reportSummary(rows, [], "大盤", "台股"), /扣成本後超額 \+0\.4%・贏過 70% 亂選組合・不重疊榜單 2 份/);
+  assert.match(reportSummary(rows, [], "SPY"), /扣成本後超額 \+0\.8%/);
+  assert.match(allText(reportCard(rows, [], "大盤", "台股")), /來回 0\.585%/);
+  assert.ok(!/亂選組合・|贏過/.test(reportSummary([mk("2026-10-02", "2026-10-09", null)], [], "SPY").split("提醒：")[0]));
+});
+
 test("report command reads the bucket table for the right market", async () => {
   const asked = [];
   const rows = [{ as_of: "2026-10-01", horizon: 20, avg_ret: 0.02, spy_ret: 0.01, excess: 0.01, hit_rate: 0.5 }];
