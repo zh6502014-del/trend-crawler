@@ -470,6 +470,20 @@ def main() -> int:
     except Exception:  # noqa: BLE001
         traceback.print_exc()
         return 1
+    finally:  # weekly TDCC snapshot: also after a failed crawl, and it never changes this exit code
+        save_holders()
+
+
+def save_holders() -> None:
+    from . import tw_holders
+    from .store import Supabase
+    try:
+        failed = tw_holders.run(Supabase())
+    except Exception as e:  # noqa: BLE001
+        print(f"  tw holders FAILED: {str(e)[:200]}")
+        failed = 1
+    if failed:  # shows up as an annotation on the GitHub Actions run
+        print("::warning title=Weekly shareholding snapshot::Not saved; the TDCC file only holds the latest week. See the log.")
 
 
 if __name__ == "__main__":
