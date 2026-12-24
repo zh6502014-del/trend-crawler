@@ -38,6 +38,11 @@ MONTHLY_KNOWN = {
 }
 
 
+class SourceDisabled(RuntimeError):
+    """來源刻意沒有啟用（缺金鑰、需要先同意條款、或還在等隔天的資料）。不算失敗，只是略過。
+    放在這裡而不是 macro.py：macro 以 python -m 執行時是 __main__，從它那裡 import 會拿到另一個同名類別。"""
+
+
 # ── parsers（純函式）────────────────────────────────────────────────────────
 def _num(s) -> float:
     return float(re.sub(r"[,%\s]", "", str(s)))
@@ -227,7 +232,6 @@ class TwMarket:
             amounts[day] = amt
             got = otc_shares(amounts, self.otc_turnover())
             if not got["other"]:
-                from .macro import SourceDisabled
                 raise SourceDisabled("等待上櫃成交總額（隔天更新），金額已先存好")
             return got
         return self._once("otc_shares", load)

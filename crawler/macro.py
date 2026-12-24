@@ -32,6 +32,7 @@ import time
 import requests
 
 from .store import MemoryStore, Supabase, utcnow
+from .tw_market import SourceDisabled
 
 HISTORY_DAYS = 3 * 366
 OZ_GRAMS = 31.1034768
@@ -63,10 +64,6 @@ LIMITS = {
 INDEX_LIMIT = (1, 10_000_000)
 
 Point = tuple  # (date, value, label|None)
-
-
-class SourceDisabled(RuntimeError):
-    """來源刻意沒有啟用（缺金鑰、或需要先同意條款）。不算失敗，只是略過。"""
 
 
 def yahoo_allowed() -> bool:

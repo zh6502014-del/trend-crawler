@@ -131,3 +131,15 @@ def test_only_openly_licensed_endpoints_are_used():
     src = open(m.__file__, encoding="utf-8").read()
     assert "www.twse.com.tw" not in src and "/rwd/" not in src
     assert all(j[0] in macro.LIMITS for j in _mk(Get()).jobs())
+
+
+def test_waiting_is_a_skip_when_the_crawler_runs_as_a_script():
+    """python -m crawler.macro 時 macro 是 __main__：例外類別必須是同一個，否則「等待」會被當成失敗。"""
+    import runpy
+    ns = runpy.run_module("crawler.macro", run_name="not_main")
+    st = MemoryStore()
+    mk = _mk(Get(FMTQIK=LISTED[:1], MI_INDEX4=BOTH[:1]), st)
+    jobs = [j for j in mk.jobs() if j[0].startswith("otc_")]
+    failed = ns["run"](st, D(2026, 12, 23), jobs)
+    assert not [f for f in failed if f.startswith("otc_")]
+    assert st.tables["macro_status"][("otc_sh_other",)]["last_error"].startswith("未啟用")
