@@ -27,6 +27,7 @@ TPEX_PLEDGE = ["https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap11_O"]
 TWSE_XFER = ["https://openapi.twse.com.tw/v1/opendata/t187ap12_L"]
 TPEX_XFER = ["https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap12_O"]
 
+MIN_CODES = 1500         # both markets together report ~1,850 codes a day; fewer means one market was missing
 KEEP_DAYS = 30           # trading days of flows we keep around (20 are used)
 BUY_20D = 0.10           # "法人買超": net buying over 20 days >= 10% of the traded volume (about the top quarter) ...
 TRUST_STREAK_MIN = 3     # "投信連買": the investment trusts were net buyers on this many trading days in a row, up to the latest
@@ -87,9 +88,9 @@ def fetch_inst_day(day: dt.date, session=None) -> dict | None:
     time.sleep(tw.PAUSE)
     b = parse_tpex_insti(json.loads(tw._get(TPEX_INSTI.format(d=day.strftime("%Y/%m/%d")), session)))
     time.sleep(tw.PAUSE)
-    if a is None and b is None:
-        return None
-    return {**(b or {}), **(a or {})}
+    if a is None or b is None:   # the TWSE report comes out later than TPEx's: never pass off half a day as a whole one
+        raise RuntimeError(f"{'TWSE' if a is None else 'TPEx'} has not published this day yet")
+    return {**b, **a}
 
 
 def load_inst(store, days: list[dt.date], session=None) -> dict:
@@ -98,7 +99,8 @@ def load_inst(store, days: list[dt.date], session=None) -> dict:
     have: dict[dt.date, dict] = {}
     try:
         for r in store.select("tw_inst_days", {"select": "day,bars", "day": f"gte.{days[0].isoformat()}"}, page=10):
-            have[dt.date.fromisoformat(str(r["day"])[:10])] = r["bars"] or {}
+            if len(r["bars"] or {}) >= MIN_CODES:   # a cached half day is fetched again
+                have[dt.date.fromisoformat(str(r["day"])[:10])] = r["bars"]
     except Exception as e:  # noqa: BLE001
         print(f"  tw inst cache unavailable ({str(e)[:100]})")
     fetched = 0

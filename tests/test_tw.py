@@ -190,3 +190,39 @@ def test_trust_streak_and_flag():
     df = pd.DataFrame({"flags": [[], []], "trust_streak": [3, 2]}, index=["a", "b"])
     out = tw_inst.add_flags(df)
     assert out.loc["a", "flags"] == ["trust_buy"] and out.loc["b", "flags"] == []
+
+
+def test_half_published_days_are_never_cached(monkeypatch):
+    """TWSE's flow report appears later than TPEx's. A run in between must not store the TPEx half as a full day."""
+    import datetime as dt
+    import pytest
+    from crawler import tw, tw_inst
+    from crawler.store import MemoryStore
+    monkeypatch.setattr(tw, "PAUSE", 0)
+    monkeypatch.setattr(tw, "_get", lambda url, session=None: "{}")
+    monkeypatch.setattr(tw_inst, "parse_twse_t86", lambda p: None)
+    monkeypatch.setattr(tw_inst, "parse_tpex_insti", lambda p: {"6488": [1, 1, 1]})
+    d1, d2 = dt.date(2026, 12, 22), dt.date(2026, 12, 23)
+    st = MemoryStore()
+    st.upsert("tw_inst_days", [{"day": d1.isoformat(), "bars": {"6488": [1, 1, 1]}}], "day")   # a half day saved by the old code
+    assert tw_inst.load_inst(st, [d1, d2]) == {}
+    whole = {str(i): [1, 1, 1] for i in range(1000, 1000 + tw_inst.MIN_CODES)}
+    monkeypatch.setattr(tw_inst, "parse_twse_t86", lambda p: whole)
+    assert set(tw_inst.load_inst(st, [d1, d2])) == {d1, d2}      # published: both days are repaired
+    monkeypatch.setattr(tw_inst, "parse_twse_t86", lambda p: None)
+    assert set(tw_inst.load_inst(st, [d1, d2])) == {d1, d2}      # and now come from the cache
+    monkeypatch.setattr(tw, "parse_twse_day", lambda p: None)
+    monkeypatch.setattr(tw, "parse_tpex_day", lambda p: {"6488": [1, 1, 1, 1]})
+    with pytest.raises(RuntimeError):
+        tw.fetch_day(d2)
+
+
+def test_unpublished_latest_day_is_not_cached_as_a_holiday(monkeypatch):
+    import datetime as dt
+    from crawler import tw
+    from crawler.store import MemoryStore
+    monkeypatch.setattr(tw, "fetch_day", lambda d, session=None: None)
+    st = MemoryStore()
+    tw.load_prices(st, today=dt.date(2026, 12, 24), max_new_days=5)
+    days = {str(k[0]) for k in st.tables["tw_price_days"]}
+    assert "2026-12-24" not in days and "2026-12-22" in days

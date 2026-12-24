@@ -178,7 +178,9 @@ def fetch_day(day: dt.date, session=None) -> dict | None:
     time.sleep(PAUSE)
     if a is None and b is None:
         return None
-    return {**(b or {}), **(a or {})}
+    if a is None or b is None:   # one market is late: retry on the next run instead of caching half a day
+        raise RuntimeError(f"{'TWSE' if a is None else 'TPEx'} has no data yet for this day")
+    return {**b, **a}
 
 
 # ── price cache + metrics ───────────────────────────────────────────────────
@@ -201,6 +203,8 @@ def load_prices(store, today: dt.date | None = None, max_new_days: int = 260, se
             bars = fetch_day(d, session)
         except Exception as e:  # noqa: BLE001
             print(f"  tw {d}: {str(e)[:100]}")
+            continue
+        if not bars and (today - d).days <= 1:   # not published yet looks the same as a holiday: ask again next run
             continue
         have[d] = bars or {}
         fetched += 1
