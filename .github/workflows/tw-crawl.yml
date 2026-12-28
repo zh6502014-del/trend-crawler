@@ -54,8 +54,8 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         run: python -m crawler.tw
-      - name: Send Taiwan digest when there is a new session
-        if: steps.guard.outputs.skip != 'true' && (steps.crawl.outputs.fresh == 'true' || inputs.send_digest) && (github.event_name == 'schedule' || inputs.from_cron || inputs.send_digest)
+      - name: Send Taiwan digest when there is a new session (or the weekly progress while the board is rebuilt)
+        if: steps.guard.outputs.skip != 'true' && (steps.crawl.outputs.fresh == 'true' || steps.crawl.outputs.building == 'true' || inputs.send_digest) && (github.event_name == 'schedule' || inputs.from_cron || inputs.send_digest)
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}

@@ -99,6 +99,7 @@ AI 只接收明確列出的公開股票／評分欄位，不接收 LINE ID、自
 - 操作中斷而無法確認結果時，不重新寫入；改提示先查清單。舊版事件保持已處理。回覆成功後清除暫存內容；失敗回覆可能短暫包含私人筆記，僅 service role 可讀。後續事件會清除超過 20 分鐘的暫存內容，並清除超過 7 天的事件。登入 token 絕不寫入回覆暫存。
 - 已送出但回應／資料庫確認遺失時，無法保證辨認 LINE 是否已接受；重送沿用同一 reply token，不切換付費推播。回覆 token 的有效性與重送次數仍受 LINE 限制。參考 [Webhook 重送規則](https://developers.line.biz/en/docs/messaging-api/receiving-messages/#webhook-redelivery)。
 - `line_deliveries` 在送出前保存完整內容、提醒 ID 和 LINE retry key。同收件者／市場／日期重跑沿用原內容；LINE 已接受的相同 retry key 視為成功。超過 23 小時的未完成紀錄停止自動重試，需查 log 與 LINE 送達情況。**跨快照日期的網路不確定狀態仍不能保證恰好送達一次。**
+- 沒有新內容時的通知（各算 1 則，受同一額度上限管制，不消耗提醒）：美股最新快照在前一個時段已推過時，送「美股沒有新資料」，每天最多一次；台股榜單重新累積期間，每週六送一次「台股榜單累積進度」。關閉該市場通知後不會送。
 - LINE 成功後才標記該份訊息包含的提醒；同時啟用 Telegram 時，僅 Telegram 成功不會消耗 LINE 提醒。LINE 接受請求不等於使用者已讀。
 - 推播失敗、額度查詢失敗、超長摘要或過期重試會保存狀態，並使正式爬蟲／digest 工作結束為失敗，沿用原有 GitHub 工作失敗通知。額度已滿屬正常跳過。只記錄錯誤類別／HTTP 狀態，不輸出 token、訊息內容或上游錯誤全文。可在 LINE 輸入「系統狀態」查看。這些情況不會自動切換付費服務。
 - events 與 AI cache／usage 在後續呼叫時清除超過 7 天的記錄；sessions 與 preferences 覆寫同一筆，deliveries 保留作為送達稽核。日後清理 deliveries 時須保留仍可能重跑的日期。

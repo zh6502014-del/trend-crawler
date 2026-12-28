@@ -21,6 +21,7 @@ SECTIONS = {
     "前 20 名中有大戶動向": ("accent", "{n} 檔有大戶動向"), "前 20 名法人買超": ("accent", "{n} 檔法人買超"),
     "前 20 名多訊號共振": ("accent", "{n} 檔多訊號共振"), "新的 Reg CF 募資": ("accent", "{n} 件新募資"),
 }
+NOTICE = "趨勢爬蟲通知 "  # first line of a message that is not a digest; what follows becomes the card's title
 _CODE = r"(?:\d{4,6}[A-Z]?|[A-Z][A-Z.\-]{0,5})"
 _STOCK = re.compile(rf"^({_CODE})(?![A-Za-z0-9])(.*)$")
 _NOT_STOCKS = ("新的 Reg CF 募資", "市場溫度")
@@ -113,8 +114,10 @@ def digest_flex(message: str, market: str | None = None) -> dict | None:
         return None
     head, rest = lines[0], [ln for ln in lines[1:] if not re.match(r"^https?://\S+$", ln.strip())]
     sections = parse(rest)
-    summary = lead(sections)
-    body = [text(f"{LABEL[market]}每日摘要", size="lg", weight="bold"), text(head.replace("趨勢爬蟲", "").strip() or "—", size="xs", color=THEME["muted"])]
+    notice = head.startswith(NOTICE)
+    summary = "" if notice else lead(sections)
+    body = [text(head[len(NOTICE):], size="lg", weight="bold")] if notice else [
+        text(f"{LABEL[market]}每日摘要", size="lg", weight="bold"), text(head.replace("趨勢爬蟲", "").strip() or "—", size="xs", color=THEME["muted"])]
     if summary:
         body.append(text(summary, weight="bold", margin="md"))
     for s in sections:
@@ -122,6 +125,9 @@ def digest_flex(message: str, market: str | None = None) -> dict | None:
             if market != "both":  # the title already names the market
                 continue
             body += [rule(), text(s["market"], weight="bold", size="md", margin="lg")]
+            continue
+        if notice:
+            body += [text(s["heading"], size="xs", color=THEME["muted"], margin="lg"), text("、".join(s["items"]), margin="xs")]
             continue
         colour = SECTIONS.get(s["heading"], ("accent", ""))[0]
         body.append(text(s["heading"], weight="bold", color=THEME[colour], margin="xl"))

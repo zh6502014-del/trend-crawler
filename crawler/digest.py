@@ -17,7 +17,7 @@ import uuid
 
 import requests
 
-from .line_cards import digest_flex
+from .line_cards import NOTICE, digest_flex
 
 TOP_N = 20
 JUMP = 8.0           # score points that count as a "big move"
@@ -389,6 +389,54 @@ def line_digest_enabled(store, market: str) -> bool:
         return True
 
 
+# ── notices: say why there is no digest instead of going silent ──
+NOTICE_GAP = dt.timedelta(hours=14)   # a rerun this soon after the real digest is a retry, not a new slot
+TW_PROGRESS_WEEKDAY = 5               # Saturday in Taipei: the week's last Taiwan run
+TW_MONTHS_NEEDED = 6
+
+
+def us_no_session_notice(store, as_of: str, today: dt.date, keys: list[str], now: dt.datetime | None = None) -> tuple[str, str] | None:
+    """(key suffix, text) when this snapshot already went out in an earlier slot, i.e. there is no newer US close."""
+    try:
+        rows = [r for k in keys for r in store.select("line_deliveries", {"select": "sent_at", "delivery_key": f"eq.{k}"}) if r.get("sent_at")]
+        if not rows:
+            return None
+        last = max(dt.datetime.fromisoformat(str(r["sent_at"]).replace("Z", "+00:00")) for r in rows)
+    except Exception as e:  # noqa: BLE001 - a notice must never break the digest
+        print(f"  digest: no-session notice skipped ({type(e).__name__})")
+        return None
+    if (now or dt.datetime.now(dt.timezone.utc)) - last < NOTICE_GAP:
+        return None
+    day = dt.date.fromisoformat(as_of)
+    return f"none:{today.isoformat()}", (f"{NOTICE}美股沒有新資料\n目前最新：{day.month}/{day.day} 收盤，已經推播過\n"
+                                         "可能原因：美股休市，或行情來源還沒更新\n下次推播：有新的收盤資料時")
+
+
+def tw_progress_notice(store, today: dt.date) -> tuple[str, str] | None:
+    """(key suffix, text) once a week while the Taiwan board is being rebuilt from open data."""
+    if today.weekday() != TW_PROGRESS_WEEKDAY:
+        return None
+    try:
+        from .tw import BENCH, HISTORY_DAYS, MIN_PRICE_DAYS
+        since = (today - dt.timedelta(days=HISTORY_DAYS)).isoformat()
+        days = sum(1 for r in store.select("tw_price_days", {"select": "day,bars", "day": f"gte.{since}"}, page=10) if BENCH in (r.get("bars") or {}))
+        months = {str(r["ym"])[:7] for r in store.select("tw_revenue_months", {"select": "ym"})}
+    except Exception as e:  # noqa: BLE001
+        print(f"  digest: Taiwan progress skipped ({type(e).__name__})")
+        return None
+    run, cursor = 0, max(months, default=None)
+    while cursor in months:   # consecutive months back from the newest one
+        run += 1
+        y, m = map(int, cursor.split("-"))
+        cursor = f"{y - (m == 1)}-{(m - 2) % 12 + 1:02d}"
+    year, week, _ = today.isocalendar()
+    left = MIN_PRICE_DAYS - days
+    price = f"已存 {days}／{MIN_PRICE_DAYS} 個交易日" if left > 0 else "已存滿，可以計分"
+    revenue = f"已存連續 {run}／{TW_MONTHS_NEEDED} 個月" if run < TW_MONTHS_NEEDED else "已存滿"
+    return f"progress:{year}-W{week:02d}", (f"{NOTICE}台股榜單累積進度\n股價：{price}\n月營收：{revenue}\n"
+                                            "說明：兩項都存滿後，才會恢復台股每日推播")
+
+
 def run_digest(store, today: dt.date | None = None, market: str | None = None) -> dict:
     """Split-market delivery in production; 'both' remains available for manual runs."""
     token, chat = os.getenv("TELEGRAM_BOT_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
@@ -413,6 +461,7 @@ def run_digest(store, today: dt.date | None = None, market: str | None = None) -
     alerts = [a for a in alerts if not a.get("fired_at")]
     cur, prev, smart, raises, wt, wp, fired = [], [], {}, [], {}, {}, []
     dates = []
+    notice = None   # (delivery key suffix, text): sent instead of a digest, with no alerts attached
     if market != "tw":
         dates = sorted({r["as_of"] for r in store.select("scores", {"select": "as_of", "as_of": f"gte.{(today - dt.timedelta(days=14)).isoformat()}", "rank": "eq.1", "board": "eq.main"})}, reverse=True)
         if not dates or sessions_since(dt.date.fromisoformat(str(dates[0])[:10]), today) > US_MAX_SESSION_LAG:
@@ -436,13 +485,22 @@ def run_digest(store, today: dt.date | None = None, market: str | None = None) -
             # Get the snapshot date even when only an alert, rather than a board change, fired.
             dates = sorted({r["as_of"] for r in store.select("tw_scores", {"select": "as_of", "rank": "eq.1", "board": "eq.tw_main", "as_of": f"gte.{(today - dt.timedelta(days=TW_MAX_AGE_DAYS)).isoformat()}"})}, reverse=True)
             if not dates:
-                return {"sent": False, "reason": "no fresh Taiwan scores"}
-    as_of = str(dates[0])[:10]
-    latest = macro_latest(store, today)
-    macro_alerts = [a for a in alerts if is_macro(a["ticker"]) and market in (MACRO_ALERTS[a["ticker"]][2], "both")]
-    fired += check_alerts(macro_alerts, {t: {"level": latest[MACRO_ALERTS[t][0]][1]} for t in MACRO_ALERTS if MACRO_ALERTS[t][0] in latest})
-    us_watch = [t for t in watch if not is_tw(t) and not is_macro(t)]
-    text = compose(cur, prev, smart, raises, as_of, watch_lines(us_watch, wt, wp, smart, left_reasons(store, "board_tenure", as_of, us_watch, wt, wp)), fired, tw, macro_lines(latest, market))
+                notice = tw_progress_notice(store, today)
+                if not notice:
+                    return {"sent": False, "reason": "no fresh Taiwan scores"}
+    as_of = notice[0] if notice else str(dates[0])[:10]
+    if market == "us":
+        keys = [f"line:{line_user}:us:{as_of}"] if use_line else [f"telegram:{chat}:us:{as_of}"]
+        notice = us_no_session_notice(store, as_of, today, keys)
+    if notice:
+        as_of, text = notice
+        fired = []
+    else:
+        latest = macro_latest(store, today)
+        macro_alerts = [a for a in alerts if is_macro(a["ticker"]) and market in (MACRO_ALERTS[a["ticker"]][2], "both")]
+        fired += check_alerts(macro_alerts, {t: {"level": latest[MACRO_ALERTS[t][0]][1]} for t in MACRO_ALERTS if MACRO_ALERTS[t][0] in latest})
+        us_watch = [t for t in watch if not is_tw(t) and not is_macro(t)]
+        text = compose(cur, prev, smart, raises, as_of, watch_lines(us_watch, wt, wp, smart, left_reasons(store, "board_tenure", as_of, us_watch, wt, wp)), fired, tw, macro_lines(latest, market))
     if not text:
         return {"sent": False, "reason": "nothing new"}
     sent, errors, skipped = [], {}, {}

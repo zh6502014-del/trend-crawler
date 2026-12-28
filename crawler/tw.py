@@ -508,6 +508,7 @@ def main() -> int:
         if os.getenv("GITHUB_OUTPUT"):   # the workflow only sends the digest when there is a new session to report
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
                 fh.write(f"fresh={'true' if stats.get('fresh') else 'false'}\n")
+                fh.write(f"building={'true' if stats.get('status') == 'building' else 'false'}\n")   # weekly progress message
         print(json.dumps(stats, ensure_ascii=False))
         return 1 if stats.get("revenue_history", {}).get("failed") else 0
     except Exception:  # noqa: BLE001
