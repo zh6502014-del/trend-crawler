@@ -102,3 +102,29 @@ test('the reading panel states both markets, names a narrow rally, and refuses t
   assert.equal(hot.heat.a, '偏熱'); assert.equal(hot.stress, undefined);
   assert.equal(t.readings({}).length, 0);
 });
+
+test('the comparison starts every market on the same day and leaves out one whose history is too short', () => {
+  const t = load(); const long = rows(Array.from({ length: 200 }, (_, i) => 100 + i), '2026-06-01'); const last = long[199].as_of;
+  const tw = rows([50, 55, 60], new Date(Date.parse(last) - 2 * 86400000).toISOString().slice(0, 10));
+  const c = t.compareSet({ idx_us: long, idx_jp: long.slice(3), idx_tw: tw }, ['idx_us', 'idx_jp', 'idx_tw'], '3y');
+  assert.deepEqual([...c.lines.map((l) => l.id)], ['idx_us', 'idx_jp']); assert.equal(c.left[0].id, 'idx_tw');
+  assert.equal(c.start, long[3].as_of);
+  for (const l of c.lines) { assert.equal(l.pts[0].value, 0); assert.equal(l.pts[0].as_of, c.start); assert.ok(Math.abs(l.last - (299 / 103 - 1) * 100) < 1e-9); }
+});
+
+test('plain-language chart sentences state position and rarity, and name the real start when history is short', () => {
+  const t = load();
+  assert.equal(t.takeaway('gold_usd', rows([100, 104, 110], '2026-12-01'), '6m'), '12/1 以來上漲 10.0%；現在是 12/1 以來的最高點。');
+  assert.match(t.takeaway('usdtwd', rows([30, 33], '2026-12-01'), '6m'), /美元升值 10\.0%，台幣相對變弱/);
+  const s = t.takeaway('vix', rows([...Array(99).fill(20), 10], '2026-01-01'), '3m');
+  assert.match(s, /這 3 個月的最低點/); assert.match(s, /99% 的時間比現在高/);
+  assert.equal(t.takeaway('vix', rows([10]), '3m'), '');
+});
+
+test('zone boundaries match the VIX rule and the crypto source labels, and dependent series sit together', () => {
+  const t = load();
+  for (const v of [12, 15, 17, 20, 25, 30, 35]) assert.equal(t.zoneOf(t.DEFS.vix, v).name, t.vixZone(v)[0]);
+  assert.deepEqual([25, 26, 46, 47, 54, 55, 75, 76].map((v) => t.zoneOf(t.DEFS.crypto_fng, v).name), ['極度恐慌', '恐慌', '恐慌', '中立', '中立', '貪婪', '貪婪', '極度貪婪']);
+  assert.ok(t.SECTIONS.find((s) => s.compare).extra.includes('tw_vol'));
+  const gold = t.SECTIONS.find((s) => s.gold).ids; assert.equal(gold[2], 'gold_twd_qian');
+});

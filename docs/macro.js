@@ -19,7 +19,7 @@
     tw_breadth: { short: '站上 60 日均線的股票', title: '收盤價高於 60 日均線的股票比例', kind: 'flow', color: '#14b08b', dec: 1, suffix: '%', min: 0, max: 100, refs: [[50, '50%']], refNote: '上市與上櫃普通股。比例低但指數還在高檔，代表上漲只靠少數股票。用本專案的收盤價計算，未調整除權息。' },
     otc_sh_foreign: { short: '上櫃外資佔比', title: '誰在交易：上櫃成交金額佔比（每日估算）', kind: 'flow', color: '#4d6ef0', dec: 1, suffix: '%', chart: 'shares', refNote: '只有上櫃：上市的每日三大法人資料沒有開放授權，所以不抓。佔比＝（買進＋賣出）÷ 2 ÷ 上櫃成交金額。「其他」不等於散戶，還包含一般公司與造市交易。' },
     otc_sh_trust: { short: '投信', color: '#14b08b', dec: 1, suffix: '%' },
-    otc_sh_dealer: { short: '自營商', color: '#c9a227', dec: 1, suffix: '%' },
+    otc_sh_dealer: { short: '自營商', color: '#b08d1e', dec: 1, suffix: '%' },
     otc_sh_other: { short: '其他（含散戶）', color: '#a3acbd', dec: 1, suffix: '%' },
     tw_retail_m: { short: '散戶成交佔比（每月官方）', title: '散戶與外資成交佔比（每月官方）', kind: 'flow', color: '#d9487d', dec: 1, suffix: '%', chart: 'monthly', stale: 100, refNote: '證交所公布的自然人與外資成交金額比重。每月一筆，公布時間較晚；沒有點的月份是還沒有資料。' },
     tw_foreign_m: { short: '外資', color: '#4d6ef0', dec: 1, suffix: '%' },
@@ -35,13 +35,35 @@
     usdtwd: { short: '美元兌台幣', title: '美元兌新台幣', kind: 'price', color: '#4d6ef0', dec: 3 },
     gold_twd_qian: { short: '台幣金價（每台錢）', title: '台幣金價（每台錢，換算）', kind: 'price', color: '#a86f1a', dec: 0, prefix: 'NT$', tw: true },
   };
+  // ask = 這張圖回答什麼問題；hint = 高低代表什麼；zones = [上限, 名稱, 語氣]，圖上直接畫成色帶
+  const PLAIN = {
+    vix: { ask: '美股投資人有多緊張？', name: 'VIX 恐慌指數', hint: '越高越緊張', zones: [[15, '平靜', 'calm'], [20, '正常', 'calm'], [30, '緊張', 'warn'], [Infinity, '恐慌', 'bad']], view: [10, 34] },
+    tw_vol: { ask: '台股最近震盪大嗎？', name: '台股波動度', hint: '越高震盪越大', zones: [[20, '平穩', 'calm'], [30, '正常', 'calm'], [40, '波動大', 'warn'], [Infinity, '很大', 'bad']], view: [10, 45] },
+    crypto_fng: { ask: '加密貨幣市場偏恐慌還是貪婪？', name: '加密貨幣恐慌貪婪指數', hint: '越低越恐慌、越高越貪婪', zones: [[25, '極度恐慌', 'bad'], [46, '恐慌', 'warn'], [54, '中立', 'calm'], [75, '貪婪', 'warn'], [Infinity, '極度貪婪', 'bad']], incl: true },
+    us_fsi: { ask: '美國金融體系有壓力嗎？', name: '美國金融壓力指數（每週）', hint: '0 是正常，越高壓力越大', zones: [[0, '低於正常', 'calm'], [Infinity, '高於正常', 'warn']], view: [-1, 0.4], prev: '比上週', noPct: true },
+    tw_turnover: { ask: '台股成交熱絡嗎？', name: '上市成交金額', hint: '柱子越高，買賣越熱絡' },
+    tw_breadth: { ask: '多數股票是強是弱？', name: '站上 60 日均線的股票比例', hint: '越高代表越多股票偏強', zones: [[40, '偏弱', 'bad'], [60, '各半', 'warn'], [Infinity, '偏強', 'calm']] },
+    tw_retail_m: { ask: '台股成交有多少來自散戶？', name: '散戶成交佔比（每月官方）', hint: '越高代表散戶比重越大', prev: '比上個月', minPoints: 5 },
+    tw_margin: { ask: '借錢買股票的人變多了嗎？', name: '上市融資餘額', hint: '越高代表借錢買的張數越多', minSpan: 0.06 },
+    otc_sh_foreign: { ask: '上櫃股票是誰在交易？', name: '上櫃外資佔比', hint: '每根柱子合計約 100%，看各顏色的寬窄變化' },
+    otc_daytrade: { ask: '短線當沖多不多？', name: '上櫃當沖佔比', hint: '越高代表短線交易越多' },
+    tmf_ls: { ask: '期貨散戶偏多還是偏空？', name: '微台散戶多空比（推估）', hint: '0 以上偏多、0 以下偏空' },
+    tx_foreign: { ask: '外資期貨偏多還是偏空？', name: '外資台指期淨部位', hint: '0 以上淨多單、0 以下淨空單' },
+    gold_usd: { ask: '黃金變貴還是變便宜？', name: '國際金價（美元／盎司）', hint: '越高代表黃金越貴', minSpan: 0.03 },
+    usdtwd: { ask: '台幣變強還是變弱？', name: '1 美元換多少台幣', hint: '越高代表台幣越弱', minSpan: 0.02 },
+    gold_twd_qian: { ask: '用台幣買黃金要多少錢？', name: '台幣金價（每台錢，換算）', hint: '同時受國際金價與匯率影響', minSpan: 0.03 },
+  };
+  for (const [k, v] of Object.entries(PLAIN)) Object.assign(DEFS[k], v);
+  // 由外到內排列。真正由計算連在一起的只有兩組：台股波動度來自加權指數；台幣金價＝國際金價 × 匯率。其餘是閱讀順序，不代表因果。
   const SECTIONS = [
-    { id: 'fear', title: '① 恐慌與情緒', ids: ['vix', 'tw_vol', 'crypto_fng', 'us_fsi'] },
-    { id: 'flow', title: '② 台股成交與參與者（參考用，不計分）', ids: ['tw_turnover', 'tw_breadth', 'tw_retail_m', 'tw_margin', 'otc_sh_foreign', 'otc_daytrade', 'tmf_ls', 'tx_foreign'] },
-    { id: 'world', title: '③ 主要股市指數（美、日、台）', ids: ['idx_tw', 'idx_us', 'idx_jp'], compare: true },
-    { id: 'gold', title: '④ 黃金與匯率', ids: ['gold_usd', 'usdtwd', 'gold_twd_qian'], gold: true },
+    { id: 'fear', step: '外部氣氛', title: '① 國際市場緊張嗎？', lead: '先看外面的氣氛。VIX 上升時股市多半下跌，所以放在最前面；加密貨幣和股市的連動很低，只當旁證。', ids: ['vix', 'us_fsi', 'crypto_fng'] },
+    { id: 'world', step: '股市反應', title: '② 股市怎麼反應？', lead: '氣氛反映到指數上。台股波動度由加權指數算出來，所以放在一起。', ids: ['idx_us', 'idx_jp', 'idx_tw'], extra: ['tw_vol'], compare: true },
+    { id: 'flow', step: '台股內部', title: '③ 台股裡面發生什麼事？（參考用，不計分）', lead: '指數只說漲跌；這裡看有多少人參與、是誰在買賣。', groups: [
+      ['熱不熱、廣不廣（前三項就是「短線有沒有過熱」的判斷依據）', ['tw_turnover', 'otc_daytrade', 'tw_margin', 'tw_breadth']], ['誰在買賣：外資與散戶', ['otc_sh_foreign', 'tx_foreign', 'tw_retail_m', 'tmf_ls']]] },
+    { id: 'gold', step: '黃金與台幣', title: '④ 黃金與台幣', lead: '前兩張相乘就是第三張：國際金價 × 匯率 ＝ 台幣金價。', ids: ['gold_usd', 'usdtwd', 'gold_twd_qian'], gold: true },
   ];
-  const ALL_IDS = SECTIONS.flatMap((s) => s.ids);
+  for (const x of SECTIONS) x.ids ||= x.groups.flatMap((g) => g[1]);
+  const ALL_IDS = SECTIONS.flatMap((s) => [...s.ids, ...(s.extra || [])]);
 
   let range = '6m';
   let cache = null;
@@ -56,7 +78,7 @@
   // ── 純函式（可單獨測試）────────────────────────────────────────────────
   const fmt = (def, v) => (num(v) ? (def.prefix || '') + nf(v, def.dec) + (def.suffix || '') : '—');
   const AVG_DAYS = 20;
-  const MIN_POINTS = 5; // 每天累積的序列，點太少時不畫圖
+  const MIN_POINTS = 10; // 點太少時不畫圖：幾天的小波動會被看成趨勢
   // 每一天之前 20 個交易日的平均（不含當天）；不足 20 天為 null
   const priorAvg = (rows) => rows.map((_, i) => (i < AVG_DAYS ? null : rows.slice(i - AVG_DAYS, i).reduce((a, r) => a + r.value, 0) / AVG_DAYS));
   function flowSub(id, rows, series) {
@@ -101,6 +123,54 @@
     return { total, gold, fx: (1 + total) / (1 + gold) - 1, from: a.as_of, to: b.as_of };
   }
 
+  const zoneOf = (def, v) => { const i = (def.zones || []).findIndex((z) => (def.incl ? v <= z[0] : v < z[0])); return i < 0 ? null : { i, name: def.zones[i][1], tone: def.zones[i][2] }; };
+  const md = (iso) => `${+iso.slice(5, 7)}/${+iso.slice(8, 10)}`;
+  // 期間怎麼稱呼：資料比所選範圍短時，照實說從哪天開始
+  function periodName(rows, key) {
+    const r = RANGES.find((x) => x[0] === key); const days = r[2] || 1096;
+    const have = rows.length ? (Date.parse(rows[rows.length - 1].as_of) - Date.parse(rows[0].as_of)) / 86400000 : 0;
+    return have >= days - 12 ? { text: `這 ${r[1]}`, short: false } : { text: ` ${md(rows[0].as_of)} 以來`, short: true };
+  }
+  // 「第幾百分位」的白話版
+  function rarity(rows, v) {
+    if (rows.length < 60) return '';
+    const years = (Date.parse(rows[rows.length - 1].as_of) - Date.parse(rows[0].as_of)) / 31557600000;
+    const span = years > 2.8 ? '過去 3 年' : years > 0.9 ? `過去 ${nf(years, 1)} 年` : `過去 ${Math.round(years * 12)} 個月`;
+    const higher = Math.round((rows.filter((r) => r.value > v).length / rows.length) * 100);
+    const lower = Math.round((rows.filter((r) => r.value < v).length / rows.length) * 100);
+    return higher >= lower ? `${span}有 ${higher}% 的時間比現在高` : `${span}有 ${lower}% 的時間比現在低`;
+  }
+  // 圖表下的一句話：只描述位置與變化，不預測
+  function takeaway(id, all, key) {
+    const def = DEFS[id]; const rows = inRange(all, key); if (rows.length < 2) return '';
+    const v = rows[rows.length - 1].value; const vals = rows.map((r) => r.value);
+    const hi = Math.max(...vals); const lo = Math.min(...vals); const per = periodName(rows, key).text;
+    const pos = hi === lo ? '沒有變化' : v === hi ? `是${per}的最高點` : v === lo ? `是${per}的最低點`
+      : (v - lo) / (hi - lo) >= 0.8 ? `接近${per}的高點` : (v - lo) / (hi - lo) <= 0.2 ? `接近${per}的低點` : `位於${per}的中間`;
+    if (def.kind === 'price') {
+      const ch = v / rows[0].value - 1; const flat = Math.abs(ch) < 0.0005;
+      const move = flat ? `${per}幾乎沒變` : id === 'usdtwd' ? `${per}美元${ch > 0 ? '升值' : '貶值'} ${nf(Math.abs(ch) * 100, 1)}%，台幣相對變${ch > 0 ? '弱' : '強'}` : `${per}${ch > 0 ? '上漲' : '下跌'} ${nf(Math.abs(ch) * 100, 1)}%`;
+      return `${move.trim()}；現在${pos}。`;
+    }
+    const rare = rarity(all, v);
+    return `現在${pos}${rare ? `；${rare}` : ''}。`;
+  }
+  // 多國比較：只放歷史夠長的，並從同一天起算；不然起點不同，線的高低沒有意義
+  function compareSet(series, ids, key) {
+    const per = ids.map((k) => [k, inRange(series[k] || [], key)]).filter(([, r]) => r.length > 1);
+    if (!per.length) return { start: null, lines: [], left: [] };
+    const first = per.map(([, r]) => r[0].as_of).sort()[0];
+    const limit = new Date(Date.parse(first) + 10 * 86400000).toISOString().slice(0, 10);
+    const ok = per.filter(([, r]) => r[0].as_of <= limit); const left = per.filter(([, r]) => r[0].as_of > limit).map(([k, r]) => ({ id: k, from: r[0].as_of }));
+    const start = ok.map(([, r]) => r[0].as_of).sort().pop();
+    const lines = ok.map(([k, r]) => {
+      const base = r.filter((x) => x.as_of <= start).pop();
+      const pts = [{ as_of: start, value: 0 }, ...r.filter((x) => x.as_of > start).map((x) => ({ as_of: x.as_of, value: (x.value / base.value - 1) * 100 }))];
+      return { id: k, pts, last: pts[pts.length - 1].value };
+    });
+    return { start, lines, left };
+  }
+
   // ── 白話判讀 ─────────────────────────────────────────────────────────────
   // 三個問題，各給一句結論與依據。分界是參考值（VIX 用慣例；其他是本專案訂的），沒有驗證過能預測漲跌。
   // 歷史不夠就說不夠，不硬下結論。
@@ -120,7 +190,7 @@
     if (us || tw) {
       const word = (c, m) => (c ? `${m}${{ calm: '正常', warn: '有點緊張', bad: '緊張' }[c]}` : '');
       const tone = [us, tw].filter(Boolean).sort((a, b) => rank[b] - rank[a])[0];
-      out.push({ id: 'stress', q: '市場緊張嗎？', a: [word(us, '美股'), word(tw, '台股')].filter(Boolean).join('、'), tone, why });
+      out.push({ id: 'stress', meters: ['vix', 'tw_vol'].filter((k) => last(k)), q: '市場緊張嗎？', a: [word(us, '美股'), word(tw, '台股')].filter(Boolean).join('、'), tone, why });
     }
 
     // 2. 大多數股票是強是弱：均線比例 + 指數相對自己的 60 日平均
@@ -132,7 +202,7 @@
       const w = [`${nf(b, 0)}% 的股票站上 60 日均線（60% 以上偏強、40% 以下偏弱）`];
       if (avg) w.push(`加權指數${up ? '高於' : '低於'}自己的 60 日平均 ${nf(Math.abs(idx[idx.length - 1].value / avg - 1) * 100, 1)}%`);
       const old = all('tw_breadth').slice(-21)[0]; if (all('tw_breadth').length > 20) w.push(`20 個交易日前是 ${nf(old.value, 0)}%，${b > old.value + 3 ? '正在改善' : b < old.value - 3 ? '正在轉弱' : '變化不大'}`);
-      out.push({ id: 'breadth', q: '大多數股票是強是弱？', a, tone: b >= 60 ? 'calm' : b >= 40 ? 'warn' : 'bad', why: w });
+      out.push({ id: 'breadth', meters: ['tw_breadth'], q: '大多數股票是強是弱？', a, tone: b >= 60 ? 'calm' : b >= 40 ? 'warn' : 'bad', why: w });
     }
 
     // 3. 有沒有過熱：量、融資、當沖，三項至少要有兩項能判斷
@@ -149,11 +219,21 @@
     }
     return out;
   }
+  // 溫度計：每一段等寬，指針落在哪一段就是現在的狀態
+  function meter(id, v) {
+    const def = DEFS[id]; const z = zoneOf(def, v); if (!z) return '';
+    const lo0 = def.min ?? def.view?.[0] ?? 0; const hi0 = def.max ?? def.view?.[1] ?? 100; const n = def.zones.length;
+    const lo = z.i ? def.zones[z.i - 1][0] : lo0; const hi = z.i < n - 1 ? def.zones[z.i][0] : Math.max(hi0, lo + 1);
+    const pos = ((z.i + Math.min(0.96, Math.max(0.04, (v - lo) / (hi - lo)))) / n) * 100;
+    return `<div class="mc-meter" role="img" aria-label="${esc(`${def.short} ${fmt(def, v)}，屬於${z.name}`)}"><div class="mc-meter-h"><span>${esc(def.short)}</span><b>${esc(fmt(def, v))}</b></div>
+      <div class="mc-meter-bar">${def.zones.map((q, i) => `<i class="${q[2]}${i === z.i ? ' on' : ''}"></i>`).join('')}<em style="left:${pos.toFixed(1)}%"></em></div>
+      <div class="mc-meter-l">${def.zones.map((q, i) => `<span${i === z.i ? ' class="on"' : ''}>${esc(q[1])}</span>`).join('')}</div></div>`;
+  }
   function readingPanel(series) {
     const r = readings(series);
     if (!r.length) return '';
     return `<section class="mc-read" id="macro-read"><h3>現在怎麼看</h3>
-      <div class="mc-read-grid">${r.map((x) => `<div class="mc-read-item ${esc(x.tone)}"><div class="mc-read-q">${esc(x.q)}</div><div class="mc-read-a">${esc(x.a)}</div><ul>${x.why.map((y) => `<li>${esc(y)}</li>`).join('')}</ul></div>`).join('')}</div>
+      <div class="mc-read-grid">${r.map((x) => `<div class="mc-read-item ${esc(x.tone)}"><div class="mc-read-q">${esc(x.q)}</div><div class="mc-read-a">${esc(x.a)}</div>${(x.meters || []).map((k) => meter(k, series[k][series[k].length - 1].value)).join('')}<ul>${x.why.map((y) => `<li>${esc(y)}</li>`).join('')}</ul></div>`).join('')}</div>
       <p class="mc-note muted">先看前兩題；其他指標只用來補充。VIX 的分界是常見慣例，其餘是本專案訂的參考值，沒有驗證過能預測漲跌，不是買賣訊號。</p></section>`;
   }
 
@@ -193,44 +273,70 @@
   }
 
   // ── 畫面 ───────────────────────────────────────────────────────────────
-  function card(id, rows, status, series = {}) {
-    const def = DEFS[id];
-    if (!rows?.length) {
-      const off = String(status?.last_error || '').startsWith('未啟用');
-      return `<div class="mc-card empty"><div class="mc-name">${esc(def.short)}</div><div class="mc-val">—</div><div class="mc-sub muted">${off ? (String(status.last_error).includes('累積中') ? '重新累積中' : String(status.last_error).includes('等待') ? '等待隔天公布的成交總額' : '來源未啟用（見下方「資料來源與狀態」）') : '尚無資料'}</div></div>`;
-    }
-    const last = rows[rows.length - 1]; const ch = changeOf(rows);
-    const stale = daysSince(last.as_of) > (def.stale || STALE_DAYS);
-    const high = Math.max(...rows.map((r) => r.value)); const pctl = percentile(rows, last.value);
-    let tag = ''; let tagCls = '';
-    if (id === 'vix') [tag, tagCls] = vixZone(last.value);
-    else if (id === 'tw_vol') [tag, tagCls] = volZone(last.value);
-    else if (id === 'crypto_fng') { tag = fngCn(last.label); tagCls = last.value < 45 ? 'warn' : ''; }
-    let sub;
-    if (def.kind === 'price' && def.flag) sub = `距${rows.length >= 700 ? '近三年' : `近 ${rows.length} 個交易日`}高點 ${spct(last.value / high - 1)}`;
-    else if (pctl != null) sub = `近 ${rows.length >= 700 ? '3 年' : rows.length + ' 個交易日'}第 ${pctl} 百分位`;
-    else sub = '歷史累積中';
-    if (def.kind === 'flow') sub = flowSub(id, rows, series) || sub;
-    const dir = !ch || !ch.abs ? '' : ch.abs > 0 ? 'upd' : 'dnd';
-    const tone = def.kind === 'flow' ? 'flat' : def.kind === 'risk' ? (ch && ch.abs > 0 ? 'risk-up' : 'risk-dn') : (def.tw ? (ch && ch.abs > 0 ? 'tw-up' : ch && ch.abs < 0 ? 'tw-down' : '') : (ch && ch.abs > 0 ? 'up' : ch && ch.abs < 0 ? 'down' : ''));
-    const chg = ch ? `<span class="mc-chg ${tone}" data-dir="${dir}">${ch.abs > 0 ? '▲' : ch.abs < 0 ? '▼' : '—'} ${nf(Math.abs(ch.abs), def.dec)}${def.suffix === '%' ? ' 個百分點' : id === 'tx_foreign' ? ' 口' : ch.pct != null ? `（${spct(ch.pct, 2)}）` : ''}</span>` : '';
-    const extra = id === 'gold_twd_qian' ? `<div class="mc-sub muted">約 NT$${nf(last.value / QIAN, 0)}／公克</div>` : '';
-    return `<div class="mc-card${stale ? ' stale' : ''}" data-id="${esc(id)}">
-      <div class="mc-name">${def.flag ? `<i class="mc-flag">${esc(def.flag)}</i>` : ''}${esc(def.short)}${tag ? `<b class="mc-tag ${esc(tagCls)}">${esc(tag)}</b>` : ''}</div>
-      <div class="mc-row"><div class="mc-val">${esc(fmt(def, last.value))}</div>${spark(rows, def.color)}</div>
-      <div>${chg}</div>
-      <div class="mc-sub muted">${esc(sub)}</div>${extra}
-      <div class="mc-date muted">${esc(id === 'tw_retail_m' ? last.as_of.slice(0, 7) + ' 整月' : last.as_of)}${stale ? ' · <b class="warn-text">資料偏舊</b>' : ''}</div></div>`;
-  }
   const QIAN = 3.75;
+  const minPoints = (def) => def.minPoints || MIN_POINTS;
+  const drawable = (id, rows) => (rows?.length || 0) >= minPoints(DEFS[id]);
+  const waiting = (status) => String(status?.last_error || '').match(/累積中：?(.*)$/);
 
-  function chartBox(id, rows) {
-    const def = DEFS[id];
-    return `<figure class="mc-chart-card"><figcaption>${esc(def.title)}</figcaption>
-      ${rows?.length && !(def.kind === 'flow' && rows.length < MIN_POINTS) ? `<div class="mc-chart"><canvas data-chart="${esc(id)}" role="img" aria-label="${esc(def.title)}走勢圖"></canvas></div>`
-        : rows?.length ? `<div class="mc-chart empty muted">歷史累積中：目前 ${rows.length} 天，滿 ${MIN_POINTS} 天後畫圖</div>`
-        : '<div class="mc-chart empty muted">還沒有資料，等下一次自動更新（每天 23:30）。</div>'}
-      ${def.refNote ? `<p class="mc-note muted">${esc(def.refNote)}</p>` : ''}</figure>`;
+  function change(id, rows) {
+    const def = DEFS[id]; const ch = changeOf(rows); if (!ch) return '';
+    const up = ch.abs > 0; const dn = ch.abs < 0;
+    const tone = def.kind !== 'price' ? 'flat' : def.tw ? (up ? 'tw-up' : dn ? 'tw-down' : '') : (up ? 'up' : dn ? 'down' : '');
+    const unit = def.suffix === '%' ? ' 個百分點' : id === 'tx_foreign' ? ' 口' : ch.pct != null && !def.noPct ? `（${spct(ch.pct, 2)}）` : '';
+    return `<span class="mc-chg ${tone}" data-dir="${up ? 'upd' : dn ? 'dnd' : ''}">${def.prev || '比前一次'} ${up ? '▲' : dn ? '▼' : '—'} ${nf(Math.abs(ch.abs), def.dec)}${unit}</span>`;
+  }
+  function dateLine(id, rows) {
+    const last = rows[rows.length - 1]; const stale = daysSince(last.as_of) > (DEFS[id].stale || STALE_DAYS);
+    return { stale, html: `<span class="mc-date muted">${esc(id === 'tw_retail_m' ? last.as_of.slice(0, 7) + ' 整月' : last.as_of)}${stale ? ' · <b class="warn-text">資料偏舊</b>' : ''}</span>` };
+  }
+
+  // 小卡：沒有走勢圖的指標（指數、歷史還太短、還沒有資料）
+  function tile(id, rows, status, series = {}) {
+    const def = DEFS[id]; const name = `${def.flag ? `<i class="mc-flag">${esc(def.flag)}</i>` : ''}${esc(def.name || def.short)}`;
+    if (!rows?.length) {
+      const w = waiting(status); const err = String(status?.last_error || '');
+      const why = w ? `歷史累積中${w[1] ? `：${w[1]}` : ''}` : err.includes('等待') ? '等待隔天公布的成交總額' : err.startsWith('未啟用') ? '來源未啟用（見下方「資料來源與狀態」）' : '尚無資料';
+      return `<div class="mc-card empty"><div class="mc-name">${name}</div><div class="mc-val">—</div><div class="mc-sub muted">${esc(why)}</div></div>`;
+    }
+    const last = rows[rows.length - 1]; const d = dateLine(id, rows);
+    let sub = def.kind === 'flow' ? flowSub(id, rows, series) : '';
+    if (def.flag) sub = `距${rows.length >= 700 ? '近三年' : `近 ${rows.length} 個交易日`}高點 ${spct(last.value / Math.max(...rows.map((r) => r.value)) - 1)}`;
+    const grow = !def.flag ? `<div class="mc-sub muted">歷史累積中：目前 ${rows.length} ${id === 'tw_retail_m' ? '個月' : '天'}，滿 ${minPoints(def)} ${id === 'tw_retail_m' ? '個月' : '天'}後畫圖</div>` : '';
+    return `<div class="mc-card${d.stale ? ' stale' : ''}" data-id="${esc(id)}"><div class="mc-name">${name}</div>
+      <div class="mc-row"><div class="mc-val">${esc(fmt(def, last.value))}</div>${def.flag ? spark(rows, def.color) : ''}</div>
+      <div>${change(id, rows)}</div>${sub ? `<div class="mc-sub">${esc(sub)}</div>` : ''}${grow}${d.html}</div>`;
+  }
+
+  // 圖卡：問題 → 現在的數字與狀態 → 一句話 → 圖 → 說明（收合）
+  function chartBox(id, all, series) {
+    const def = DEFS[id]; const last = all[all.length - 1]; const rows = inRange(all, range); const d = dateLine(id, all);
+    const z = zoneOf(def, last.value); const label = id === 'crypto_fng' ? fngCn(last.label) || z?.name : z?.name;
+    const say = [def.kind === 'flow' ? flowSub(id, all, series) : '', takeaway(id, all, range)].filter(Boolean).join('。').replace('。。', '。');
+    const per = periodName(rows, range);
+    const key = def.chart === 'shares' ? `<div class="mc-key">${SHARES.map(([k, l]) => `<span><i style="background:${DEFS[k].color}"></i>${l}</span>`).join('')}</div>`
+      : def.chart === 'monthly' ? `<div class="mc-key"><span><i style="background:${def.color}"></i>散戶</span><span><i style="background:${DEFS.tw_foreign_m.color}"></i>外資</span></div>`
+      : def.chart === 'turnover' && all.length > AVG_DAYS ? '<div class="mc-key"><span><i class="bar"></i>每日成交</span><span><i class="avg"></i>前 20 日平均</span></div>' : '';
+    const recent = all.slice(-5).reverse().map((r) => `<tr><td>${esc(r.as_of)}</td><td>${esc(fmt(def, r.value))}</td></tr>`).join('');
+    return `<figure class="mc-chart-card${d.stale ? ' stale' : ''}" data-id="${esc(id)}">
+      <figcaption>${esc(def.ask)}<small>${esc(def.name)}</small></figcaption>
+      <div class="mc-now"><span class="mc-val">${esc(fmt(def, last.value))}</span>${label ? `<b class="mc-tag ${esc(z?.tone || '')}">${esc(label)}</b>` : ''}${change(id, all)}</div>
+      <p class="mc-say">${esc(say)}</p>
+      ${key}<div class="mc-chart"><canvas data-chart="${esc(id)}" role="img" aria-label="${esc(`${def.name}走勢圖。${say}`)}"></canvas></div>
+      <div class="mc-foot-row"><span class="mc-hint">${esc(def.hint)}</span>${per.short ? `<span class="muted">資料從 ${esc(md(rows[0].as_of))} 開始累積</span>` : ''}${d.html}</div>
+      <details class="mc-more"><summary>說明與最近數字</summary>${def.refNote ? `<p>${esc(def.refNote)}</p>` : ''}${id === 'gold_twd_qian' ? `<p>約 NT$${nf(last.value / QIAN, 0)}／公克。</p>` : ''}<table><tbody>${recent}</tbody></table></details></figure>`;
+  }
+  const SHARES = [['otc_sh_foreign', '外資'], ['otc_sh_trust', '投信'], ['otc_sh_dealer', '自營商'], ['otc_sh_other', '其他']];
+
+  function compareBox(series, ids) {
+    const c = compareSet(series, ids, range); const nm = (k) => DEFS[k].short.split(' ')[0];
+    if (!c.lines.length) return '<figure class="mc-chart-card mc-wide"><div class="mc-chart empty muted">尚無資料</div></figure>';
+    const sorted = [...c.lines].sort((a, b) => b.last - a.last);
+    const say = `${md(c.start)} 到現在：${sorted.map((l) => `${nm(l.id)} ${spct(l.last / 100)}`).join('、')}。`;
+    const left = c.left.map((x) => `${nm(x.id)}的資料從 ${md(x.from)} 才開始，還不能放進這個期間比較`).join('；');
+    return `<figure class="mc-chart-card mc-wide"><figcaption>同一天出發，各漲跌多少？<small>以期間起點為 0%</small></figcaption>
+      <p class="mc-say">${esc(say)}</p>${left ? `<p class="mc-left">${esc(left)}。${range !== '1m' ? '<button type="button" data-range="1m">改看 1 個月，三地一起比</button>' : ''}</p>` : ''}
+      <div class="mc-chart tall"><canvas data-chart="compare" role="img" aria-label="${esc('美日台股市漲跌比較圖。' + say)}"></canvas></div>
+      <div class="mc-foot-row"><span class="mc-hint">線在 0% 上面＝比起點高；線越高，這段期間漲越多</span></div></figure>`;
   }
 
   function buildStatus(status, series) {
@@ -239,7 +345,7 @@
       const off = String(s?.last_error || '').startsWith('未啟用');
       const bad = off ? '' : s?.last_error;
       const state = off ? `<span class="warn-text">${esc(s.last_error)}</span>` : bad ? `<span class="bad-text">最近一次失敗：${esc(bad)}</span>` : s?.last_ok_at ? '正常' : rows.length ? '正常' : '<span class="warn-text">尚未抓取</span>';
-      return { bad: !!bad || off || (!rows.length), html: `<div><b>${esc(DEFS[id].short)}</b><span>${esc(s?.source || '—')} · 最新 ${esc(s?.latest_as_of || rows[rows.length - 1]?.as_of || '—')}</span><span>${state}</span></div>` };
+      return { bad: !!bad || (off && !waiting(s) && !String(s.last_error).includes('等待')) || (!rows.length && !waiting(s)), html: `<div><b>${esc(DEFS[id].short)}</b><span>${esc(s?.source || '—')} · 最新 ${esc(s?.latest_as_of || rows[rows.length - 1]?.as_of || '—')}</span><span>${state}</span></div>` };
     });
     const anyBad = lines.some((l) => l.bad);
     return `<details class="macro-sources"${anyBad ? ' open' : ''}><summary>資料來源與狀態${anyBad ? '（有來源需要注意）' : ''}</summary>
@@ -247,15 +353,17 @@
       <p class="muted mc-foot">來源皆為免費，僅供個人研究，可能延遲或有誤，不是投資建議。VIX、美元兌台幣、S&amp;P 500、日經 225 優先取自聯準會聖路易分行 FRED（VIX 版權屬 CBOE，標普屬 S&amp;P Dow Jones Indices，日經屬日本經濟新聞社）；加權指數是本專案每天存的收盤資料，台股波動度由它計算；上市成交金額與融資來自臺灣證券交易所開放資料；上櫃佔比與當沖來自櫃買中心開放資料；每月佔比來自金管會開放資料；期貨部位來自臺灣期貨交易所開放資料（以上依政府資料開放授權條款使用）；美國金融壓力指數來自 Federal Reserve Bank of St. Louis, STLFSI4, retrieved from FRED；加密貨幣恐慌貪婪來自 <a href="https://alternative.me/crypto/fear-and-greed-index/" target="_blank" rel="noopener">alternative.me</a>。國際金價取自 <a href="https://gold-api.com" target="_blank" rel="noopener">gold-api.com</a> 的現貨價（每天抓一次，從開始抓的那天起累積，來源不保證正確）。台幣金價是「國際金價 × 匯率 ÷ 31.1035 × 3.75」的理論換算，不含銀樓或銀行加價。各市場收盤日與時區不同，請看每張卡片上的資料日期。<br>顏色：台灣項目（加權指數、台幣金價）用台灣慣例「紅漲綠跌」；其他用國際慣例「綠漲紅跌」；恐慌類讀數不用漲跌色。<br>This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.</p></details>`;
   }
 
-  function summaryLine(series) {
-    const last = (id) => series[id]?.[series[id].length - 1];
-    const parts = [];
-    const v = last('vix'); if (v) parts.push(`VIX ${nf(v.value, 1)}（${vixZone(v.value)[0]}）`);
-    const t = last('tw_vol'); if (t) parts.push(`台股波動度 ${nf(t.value, 1)}（${volZone(t.value)[0]}）`);
-    const f = last('crypto_fng'); if (f) parts.push(`加密貨幣 ${fngCn(f.label) || nf(f.value, 0)} ${nf(f.value, 0)}`);
-    const g = last('gold_twd_qian'); if (g) parts.push(`台幣金價 NT$${nf(g.value, 0)}／錢`);
-    const x = last('usdtwd'); if (x) parts.push(`美元兌台幣 ${nf(x.value, 3)}`);
-    return parts.length ? `<p class="mc-today"><b>今日讀數</b>${parts.map((x) => `<span>${esc(x)}</span>`).join('')}</p>` : '';
+  // 閱讀路線：四步各一句現況，點了跳到那一段
+  function route(series) {
+    const last = (k) => series[k]?.[series[k].length - 1]; const r = Object.fromEntries(readings(series).map((x) => [x.id, x]));
+    const c = compareSet(series, SECTIONS.find((x) => x.compare).ids, range); const sp = goldSplit(inRange(series.gold_twd_qian || [], range), series.gold_usd || []);
+    const t = last('tw_turnover'); const flow = r.breadth?.a || (r.heat && r.heat.tone !== 'none' ? r.heat.a : t ? `成交 ${fmt(DEFS.tw_turnover, t.value)}` : '');
+    const now = {
+      fear: last('vix') ? `VIX ${nf(last('vix').value, 1)}，${vixZone(last('vix').value)[0]}` : '',
+      world: c.lines.map((l) => `${DEFS[l.id].short.split(' ')[0]} ${spct(l.last / 100)}`).join('、'),
+      flow, gold: sp ? `台幣金價 ${spct(sp.total)}（${md(sp.from)} 起）` : last('usdtwd') ? `1 美元 ${fmt(DEFS.usdtwd, last('usdtwd').value)}` : '',
+    };
+    return `<nav class="mc-route" aria-label="閱讀順序">${SECTIONS.map((x, i) => `<a href="#macro-${x.id}" data-jump="macro-${x.id}"><span>${i + 1}　${esc(x.step)}</span><b>${esc(now[x.id] || '尚無資料')}</b></a>`).join('')}</nav>`;
   }
 
   function draw() {
@@ -264,112 +372,167 @@
     const { series, status } = cache;
     const rangeBar = `<div class="macro-bar"><div class="seg glass" role="tablist" aria-label="時間範圍">${RANGES.map(([k, l]) => `<button role="tab" data-range="${k}" aria-selected="${k === range}">${l}</button>`).join('')}</div><span class="muted">時間範圍套用到下方所有圖表</span></div>`;
     const sections = SECTIONS.map((sec) => {
-      const cards = sec.ids.map((id) => card(id, series[id], status[id], series)).join('');
+      const block = (ids, eq) => {
+        const big = ids.filter((id) => drawable(id, series[id])); const small = ids.filter((id) => !big.includes(id));
+        const charts = big.length ? `<div class="mc-charts${eq && big.length === 3 ? ' eq' : ''}">${big.map((id) => chartBox(id, series[id], series)).join('')}</div>` : '';
+        const tiles = small.length ? `<div class="mc-cards">${small.map((id) => tile(id, series[id], status[id], series)).join('')}</div>` : '';
+        return charts + tiles;
+      };
       let body;
       if (sec.compare) {
-        const any = sec.ids.some((id) => series[id]?.length);
-        body = `<figure class="mc-chart-card wide"><figcaption>主要指數同基期比較（期間起點 = 100，虛線為台灣）</figcaption>${any ? '<div class="mc-chart tall"><canvas data-chart="compare" role="img" aria-label="主要指數同基期比較圖"></canvas></div>' : '<div class="mc-chart empty muted">尚無資料</div>'}<p class="mc-note muted">各國指數點數不能直接比較，所以全部換算成「所選期間起點 = 100」。各市場休市日不同，缺的日期以前一個交易日連線。五大名單依 IMF 2026 名目 GDP 預測，第 4、5 名順序各來源不一致；台灣加權指數另外加入對照。</p></figure>`;
-      } else {
-        body = `<div class="mc-charts">${sec.ids.map((id) => chartBox(id, series[id])).join('')}</div>`;
-      }
+        const vol = sec.extra.filter((id) => drawable(id, series[id])); const wait = sec.extra.filter((id) => !vol.includes(id));
+        body = `<div class="mc-cards">${[...sec.ids, ...wait].map((id) => tile(id, series[id], status[id], series)).join('')}</div>${compareBox(series, sec.ids)}${vol.length ? block(vol) : ''}`;
+      } else if (sec.groups) body = sec.groups.map(([name, ids]) => `<h4 class="mc-h4">${esc(name)}</h4>${block(ids)}`).join('');
+      else body = block(sec.ids, sec.gold);
       let split = '';
       if (sec.gold) {
         const sp = goldSplit(inRange(series.gold_twd_qian || [], range), series.gold_usd || []);
         if (sp) split = `<p class="mc-split">所選期間（${esc(sp.from)} → ${esc(sp.to)}）：台幣金價 <b>${spct(sp.total)}</b> ＝ 國際金價 <b>${spct(sp.gold)}</b>、美元兌台幣 <b>${spct(sp.fx)}</b>。</p>`;
       }
-      return `<section class="mc-section" id="macro-${sec.id}"><h3>${esc(sec.title)}</h3><div class="mc-cards">${cards}</div>${split}${body}</section>`;
+      return `<section class="mc-section" id="macro-${sec.id}"><h3>${esc(sec.title)}</h3><p class="mc-lead">${esc(sec.lead)}</p>${split}${body}</section>`;
     }).join('');
-    host.innerHTML = `<div class="macro-head"><h2>市場情緒與黃金</h2>${rangeBar}</div>${readingPanel(series)}${summaryLine(series)}${sections}${buildStatus(status, series)}`;
+    host.innerHTML = `<div class="macro-head"><h2>市場情緒與黃金</h2>${rangeBar}</div>${route(series)}${readingPanel(series)}${sections}${buildStatus(status, series)}`;
     host.querySelectorAll('[data-range]').forEach((b) => b.addEventListener('click', () => { range = b.dataset.range; draw(); }));
+    host.querySelectorAll('[data-jump]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); document.getElementById(a.dataset.jump)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); }));
     drawCharts(series);
   }
 
-  function baseOptions(def) {
-    const muted = getComputedStyle(document.documentElement).getPropertyValue('--muted').trim() || '#888';
-    return { muted, options: {
-      responsive: true, maintainAspectRatio: false, animation: false,
+  const css = (name, fb) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fb;
+  const theme = () => ({ ink: css('--ink', '#222'), muted: css('--muted', '#888'), line: css('--valid', '#4766ea'), surface: css('--chart-surface', '#fff'), calm: css('--growth', '#12a883'), warn: css('--access', '#df8a14'), bad: css('--crowd', '#de4259') });
+  const FONT = '12px -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif';
+  const shortDate = (l) => (range === '1y' || range === '3y' ? `${l.slice(0, 4)}/${+l.slice(5, 7)}` : md(l));
+
+  function baseOptions(t, right = 12) {
+    return {
+      responsive: true, maintainAspectRatio: false, animation: false, layout: { padding: { right, top: 4 } },
       interaction: { mode: 'index', intersect: false },
-      plugins: { legend: { display: false }, refLines: { lines: def?.refs || [], color: muted } },
+      plugins: { legend: { display: false } },
       scales: {
-        x: { ticks: { maxTicksLimit: 5, maxRotation: 0, color: muted, autoSkipPadding: 16,
-          callback(value) { const l = String(this.getLabelForValue(value)); return range === '1y' || range === '3y' ? l.slice(2, 7) : l.slice(5); } }, grid: { display: false } },
-        y: { ticks: { color: muted }, grid: { color: 'rgba(128,128,128,.15)' }, ...(def && num(def.min) ? { min: def.min, max: def.max } : {}) },
+        x: { ticks: { maxTicksLimit: 5, maxRotation: 0, color: t.muted, autoSkipPadding: 20, callback(value) { return shortDate(String(this.getLabelForValue(value))); } }, grid: { display: false }, border: { color: 'rgba(128,128,128,.3)' } },
+        y: { ticks: { color: t.muted, maxTicksLimit: 5 }, grid: { color: 'rgba(128,128,128,.14)' }, border: { display: false } },
       },
-    } };
+    };
   }
-  const refPlugin = {
-    id: 'refLines',
-    afterDatasetsDraw(chart, _a, opts) {
-      const y = chart.scales.y; const area = chart.chartArea; const ctx = chart.ctx;
-      (opts.lines || []).forEach(([v, text]) => {
-        if (v < y.min || v > y.max) return;
-        const py = y.getPixelForValue(v);
-        ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = 'rgba(128,128,128,.6)'; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(area.left, py); ctx.lineTo(area.right, py); ctx.stroke();
-        ctx.setLineDash([]); ctx.fillStyle = opts.color; ctx.font = '11px sans-serif'; ctx.textAlign = 'right';
-        ctx.fillText(text, area.right - 4, py - 4); ctx.restore();
+
+  // 分區色帶：現在所在的那一段比較深，名稱寫在右邊，不壓到線
+  const zonePlugin = {
+    id: 'zones',
+    beforeDatasetsDraw(chart, _a, o) {
+      if (!o.zones) return; const { ctx, chartArea: a, scales: { y } } = chart; let lo = -Infinity;
+      ctx.save(); ctx.font = FONT; ctx.textBaseline = 'middle';
+      o.zones.forEach(([hi, name, tone], i) => {
+        const top = Math.max(a.top, y.getPixelForValue(Math.min(hi, y.max))); const bot = Math.min(a.bottom, y.getPixelForValue(Math.max(lo, y.min))); lo = hi;
+        if (bot - top < 1) return; const on = i === o.now;
+        ctx.globalAlpha = on ? 0.24 : 0.08; ctx.fillStyle = o.t[tone]; ctx.fillRect(a.left, top, a.right - a.left, bot - top);
+        ctx.globalAlpha = 1; if (bot - top < 13) return;
+        ctx.fillStyle = on ? o.t.ink : o.t.muted; ctx.font = on ? `600 ${FONT}` : FONT; ctx.fillText(name, a.right + 8, (top + bot) / 2);
       });
+      ctx.restore();
     },
   };
+  // 標出最高、最低與現在；價格類另外畫「期初」線
+  const marksPlugin = {
+    id: 'marks',
+    beforeDatasetsDraw(chart, _a, o) {
+      if (o.base == null) return; const { ctx, chartArea: a, scales: { y } } = chart; const py = y.getPixelForValue(o.base);
+      ctx.save(); ctx.setLineDash([6, 4]); ctx.strokeStyle = o.t.muted; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(a.left, py); ctx.lineTo(a.right, py); ctx.stroke();
+      ctx.font = FONT; ctx.fillStyle = o.t.muted; ctx.textBaseline = 'middle'; ctx.fillText('期初', a.right + 8, py); ctx.restore();
+    },
+    afterDatasetsDraw(chart, _a, o) {
+      const pts = chart.getDatasetMeta(0).data; const v = o.vals; if (!v?.length) return; const { ctx, chartArea: a } = chart; const n = v.length - 1;
+      const dot = (p, r) => { ctx.beginPath(); ctx.arc(p.x, p.y, r + 2, 0, 7); ctx.fillStyle = o.t.surface; ctx.fill(); ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7); ctx.fillStyle = o.t.line; ctx.fill(); };
+      ctx.save(); ctx.font = FONT;
+      const hi = v.indexOf(Math.max(...v)); const lo = v.indexOf(Math.min(...v));
+      if (hi !== lo) [[hi, '最高', -1], [lo, '最低', 1]].forEach(([i, word, dir]) => {
+        if (i === n) return; const p = pts[i]; dot(p, 3);
+        const text = `${word} ${o.fmt(v[i])}（${md(o.dates[i])}）`; const w = ctx.measureText(text).width;
+        const x = Math.min(Math.max(p.x - w / 2, a.left + 2), a.right - w - 2); let y = p.y + dir * 12; y = Math.min(Math.max(y, a.top + 8), a.bottom - 7);
+        ctx.textBaseline = 'middle'; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeStyle = o.t.surface; ctx.strokeText(text, x, y); ctx.fillStyle = o.t.ink; ctx.fillText(text, x, y);
+      });
+      dot(pts[n], 5); ctx.restore();
+    },
+  };
+  // 比較圖：名稱與漲跌直接寫在線的尾端
+  const endPlugin = {
+    id: 'ends',
+    afterDatasetsDraw(chart, _a, o) {
+      const { ctx, chartArea: a } = chart; const L = chart.data.datasets.map((d, i) => { const m = chart.getDatasetMeta(i).data; let k = d.data.length - 1; while (k > 0 && d.data[k] == null) k -= 1; return { p: m[k], y: m[k].y, text: d.endText, color: d.borderColor }; }).sort((p, q) => p.y - q.y);
+      for (let i = 1; i < L.length; i += 1) L[i].y = Math.max(L[i].y, L[i - 1].y + 17);
+      const over = L.length ? L[L.length - 1].y - (a.bottom - 6) : 0; if (over > 0) L.forEach((l) => { l.y -= over; });
+      ctx.save(); ctx.font = `600 ${FONT}`; ctx.textBaseline = 'middle';
+      L.forEach((l) => {
+        ctx.beginPath(); ctx.arc(l.p.x, l.p.y, 6, 0, 7); ctx.fillStyle = o.t.surface; ctx.fill(); ctx.beginPath(); ctx.arc(l.p.x, l.p.y, 4, 0, 7); ctx.fillStyle = l.color; ctx.fill();
+        ctx.fillRect(a.right + 10, l.y - 5, 4, 10); ctx.fillStyle = o.t.ink; ctx.fillText(l.text, a.right + 19, l.y);
+      });
+      ctx.restore();
+    },
+  };
+  const tip = (label) => ({ displayColors: false, callbacks: { label } });
 
-  function drawFlow(cv, id, series) {
+  function drawFlow(cv, id, series, t) {
     const def = DEFS[id]; const all = series[id] || []; const rows = inRange(all, id === 'tw_retail_m' && !['1y', '3y'].includes(range) ? '1y' : range);
-    const { options, muted } = baseOptions(null); const labels = rows.map((r) => r.as_of);
-    const legend = { display: true, labels: { color: muted, boxWidth: 12 } };
+    const options = baseOptions(t); const labels = rows.map((r) => r.as_of);
     const line = (k, data) => ({ label: DEFS[k].short, data, borderColor: DEFS[k].color, backgroundColor: DEFS[k].color, borderWidth: 2, pointRadius: 3, spanGaps: false });
     const pick = (k) => { const m = new Map((series[k] || []).map((r) => [r.as_of, r.value])); return labels.map((d) => m.get(d) ?? null); };
-    let datasets; let type = 'bar';
+    const lastOn = (c) => rows.map((_, i) => (i === rows.length - 1 ? c : c + '66'));   // 最新一根最深
+    let datasets; let type = 'bar'; const bar = { maxBarThickness: 24, borderRadius: 4 };
     if (def.chart === 'turnover') {
       const avg = priorAvg(all).slice(all.length - rows.length);
-      datasets = [{ type: 'line', label: '前 20 日平均', data: avg, borderColor: '#e8921c', borderWidth: 2, pointRadius: 0 }, { label: '成交金額', data: rows.map((r) => r.value), backgroundColor: def.color + 'aa' }];
+      datasets = [{ type: 'line', label: '前 20 日平均', data: avg, borderColor: t.warn, borderWidth: 2, pointRadius: 0 }, { ...bar, label: '成交金額', data: rows.map((r) => r.value), backgroundColor: lastOn(t.line) }];
       options.scales.y.beginAtZero = true;
     } else if (def.chart === 'shares') {
-      datasets = ['otc_sh_foreign', 'otc_sh_trust', 'otc_sh_dealer', 'otc_sh_other'].map((k) => ({ label: k === 'otc_sh_foreign' ? '外資' : DEFS[k].short, data: pick(k), backgroundColor: DEFS[k].color, categoryPercentage: 0.9, barPercentage: 1 }));
-      options.scales.x.stacked = true; options.scales.y.stacked = true; options.scales.y.max = 100; options.plugins.legend = legend;
+      datasets = SHARES.map(([k, l]) => ({ label: l, data: pick(k), backgroundColor: DEFS[k].color, borderColor: t.surface, borderWidth: { top: 2 }, categoryPercentage: 0.9, barPercentage: 0.9, maxBarThickness: 24 }));
+      options.scales.x.stacked = true; options.scales.y.stacked = true; options.scales.y.max = 100;
     } else if (def.chart === 'monthly') {
       type = 'line'; const months = [];                     // 補上沒有資料的月份，線才不會跨過去
       for (let d = new Date(labels[0] + 'T00:00:00Z'); d.toISOString().slice(0, 10) <= labels[labels.length - 1]; d.setUTCMonth(d.getUTCMonth() + 1)) months.push(d.toISOString().slice(0, 10));
       labels.splice(0, labels.length, ...months);
       datasets = [{ ...line('tw_retail_m', pick('tw_retail_m')), label: '散戶' }, line('tw_foreign_m', pick('tw_foreign_m'))];
-      options.scales.x.ticks.callback = function (v) { return String(this.getLabelForValue(v)).slice(2, 7); }; options.plugins.legend = legend;
+      options.scales.x.ticks.callback = function (v) { const l = String(this.getLabelForValue(v)); return `${l.slice(0, 4)}/${+l.slice(5, 7)}`; };
     } else {
-      datasets = [{ label: def.short, data: rows.map((r) => r.value), backgroundColor: def.color + 'cc' }];
+      datasets = [{ ...bar, label: def.short, data: rows.map((r) => r.value), backgroundColor: lastOn(t.line) }];
     }
     options.plugins.tooltip = { callbacks: { label: (c) => `${c.dataset.label}：${fmt(def, c.parsed.y)}` } };
     charts.push(new Chart(cv, { type, data: { labels, datasets }, options }));
   }
 
+  function drawCompare(cv, series, t) {
+    const c = compareSet(series, SECTIONS.find((x) => x.compare).ids, range); if (!c.lines.length) return;
+    const labels = [...new Set(c.lines.flatMap((l) => l.pts.map((x) => x.as_of)))].sort();
+    const options = baseOptions(t, 96); const sign = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${nf(Math.abs(v), 0)}%`;
+    options.scales.y.ticks.callback = sign; options.scales.y.grid.color = (g) => (g.tick.value === 0 ? 'rgba(128,128,128,.7)' : 'rgba(128,128,128,.14)');
+    options.plugins.tooltip = { callbacks: { label: (x) => `${x.dataset.label}：${spct(x.parsed.y / 100)}` } }; options.plugins.ends = { t };
+    const datasets = c.lines.map((l) => { const m = new Map(l.pts.map((x) => [x.as_of, x.value])); const col = DEFS[l.id].color;
+      return { label: DEFS[l.id].short, endText: `${DEFS[l.id].short.split(' ')[0]} ${spct(l.last / 100)}`, data: labels.map((d) => m.get(d) ?? null), borderColor: col, backgroundColor: col, borderWidth: 2, pointRadius: 0, pointHitRadius: 8, spanGaps: true }; });
+    charts.push(new Chart(cv, { type: 'line', data: { labels, datasets }, options, plugins: [endPlugin] }));
+  }
+
+  function drawLine(cv, id, series, t) {
+    const def = DEFS[id]; const rows = inRange(series[id] || [], range); const v = rows.map((r) => r.value); const z = zoneOf(def, v[v.length - 1]);
+    const options = baseOptions(t, def.zones ? 66 : def.kind === 'price' ? 40 : 12); const y = options.scales.y;
+    const hi = Math.max(...v); const lo = Math.min(...v);
+    if (def.zones) {
+      const cuts = def.zones.slice(0, -1).map((q) => q[0]);
+      if (num(def.min)) { y.min = def.min; y.max = def.max; } else if (def.view) { const pad = (def.view[1] - def.view[0]) * 0.08; y.min = Math.min(def.view[0], lo - pad); y.max = Math.max(def.view[1], hi + pad); }
+      y.afterBuildTicks = (ax) => { ax.ticks = [...(num(def.min) ? [def.min, def.max] : []), ...cuts].sort((a, b) => a - b).map((value) => ({ value })); };   // 刻度只留分界
+      y.ticks.autoSkip = false; y.grid.display = false;
+    } else {
+      const span = Math.max(hi - lo, Math.abs(hi) * (def.minSpan || 0)) || 1; const mid = (hi + lo) / 2;   // 變動很小時不放大成大起大落
+      y.min = mid - span * 0.68; y.max = mid + span * 0.68; y.ticks.includeBounds = false;
+      y.ticks.callback = (q) => (def.prefix || '') + nf(q, span < 5 ? 1 : 0) + (def.suffix === '%' ? '%' : '');
+    }
+    options.plugins.zones = { zones: def.zones, now: z?.i, t };
+    options.plugins.marks = { vals: v, dates: rows.map((r) => r.as_of), base: def.kind === 'price' ? v[0] : null, fmt: (q) => nf(q, Math.abs(q) >= 1000 ? 0 : Math.min(def.dec, Math.abs(q) < 1 ? 2 : 1)), t };
+    options.plugins.tooltip = tip((c) => { const r = rows[c.dataIndex]; const cn = id === 'crypto_fng' ? fngCn(r?.label) : zoneOf(def, c.parsed.y)?.name; return `${fmt(def, c.parsed.y)}${cn ? '・' + cn : ''}`; });
+    charts.push(new Chart(cv, { type: 'line', data: { labels: rows.map((r) => r.as_of), datasets: [{ data: v, borderColor: t.line, backgroundColor: t.line, borderWidth: 2, pointRadius: 0, pointHitRadius: 8 }] }, options, plugins: [zonePlugin, marksPlugin] }));
+  }
+
   function drawCharts(series) {
-    const worldIds = SECTIONS.find((x) => x.compare).ids;
     if (typeof Chart === 'undefined') return;
+    const t = theme();
     host.querySelectorAll('canvas[data-chart]').forEach((cv) => {
       const id = cv.dataset.chart;
-      if (id === 'compare') {
-        const per = Object.fromEntries(worldIds.map((k) => [k, inRange(series[k] || [], range)]));
-        const labels = [...new Set(Object.values(per).flatMap((r) => r.map((x) => x.as_of)))].sort();
-        const { options, muted } = baseOptions(null);
-        options.plugins.legend = { display: true, labels: { color: muted, boxWidth: 12 } };
-        options.plugins.tooltip = { callbacks: { label: (c) => `${c.dataset.label}：${num(c.parsed.y) ? c.parsed.y.toFixed(1) : '—'}` } };
-        options.scales.y.ticks.callback = (v) => v;
-        const datasets = worldIds.filter((k) => per[k].length).map((k) => {
-          const m = new Map(per[k].map((x) => [x.as_of, x.value])); const base = per[k][0].value;
-          return { label: DEFS[k].short, data: labels.map((d) => (m.has(d) ? (m.get(d) / base) * 100 : null)), borderColor: DEFS[k].color, backgroundColor: DEFS[k].color, borderWidth: DEFS[k].dash ? 3 : 2, borderDash: DEFS[k].dash ? [6, 4] : [], pointRadius: 0, pointHitRadius: 8, tension: 0.1, spanGaps: true };
-        });
-        charts.push(new Chart(cv, { type: 'line', data: { labels, datasets }, options, plugins: [refPlugin] }));
-        return;
-      }
-      if (DEFS[id].chart) { drawFlow(cv, id, series); return; }
-      const def = DEFS[id]; const rows = inRange(series[id] || [], range);
-      const { options } = baseOptions(def);
-      options.plugins.tooltip = { callbacks: { label: (c) => {
-        const r = rows[c.dataIndex]; const cn = id === 'crypto_fng' ? fngCn(r?.label) : '';
-        return `${fmt(def, c.parsed.y)}${cn ? '・' + cn : ''}`;
-      } } };
-      charts.push(new Chart(cv, {
-        type: 'line',
-        data: { labels: rows.map((r) => r.as_of), datasets: [{ data: rows.map((r) => r.value), borderColor: def.color, backgroundColor: def.color + '22', borderWidth: 2, pointRadius: 0, pointHitRadius: 8, tension: 0.1, fill: def.kind === 'risk' ? 'start' : false }] },
-        options, plugins: [refPlugin],
-      }));
+      if (id === 'compare') drawCompare(cv, series, t); else if (DEFS[id].chart) drawFlow(cv, id, series, t); else drawLine(cv, id, series, t);
     });
   }
 
@@ -389,5 +552,5 @@
     draw();
   }
 
-  globalThis.Macro = { render, destroy, invalidate, _t: { volZone, fmt, inRange, percentile, changeOf, vixZone, fngCn, goldSplit, spct, priorAvg, flowSub, readings, RANGES, DEFS, SECTIONS } };
+  globalThis.Macro = { render, destroy, invalidate, _t: { volZone, fmt, inRange, percentile, changeOf, vixZone, fngCn, goldSplit, spct, priorAvg, flowSub, readings, zoneOf, periodName, rarity, takeaway, compareSet, RANGES, DEFS, SECTIONS } };
 })();
