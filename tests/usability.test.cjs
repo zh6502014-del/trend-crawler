@@ -408,9 +408,11 @@ task('U93','市場情緒在手機可照順序閱讀','比較圖在手機看得�
     __data.macro_status=[];__data.macro_series=[...add('vix',190,18),...add('idx_us',190,7000),...add('idx_jp',190,60000),...add('idx_tw',190,38000)];});
   await p.locator('[data-market=macro]').click();await p.locator('#macro-world').waitFor();
   assert.ok(await p.locator('canvas[data-chart=compare]').isVisible());
+  const first=await p.locator('#macro > *').nth(1).getAttribute('id');assert.equal(first,'macro-summary');
+  assert.equal(await p.locator('.mc-sum-row').count(),18);assert.match(await text(p,'#macro-summary'),/氣氛[\s\S]*股市/);
   assert.deepEqual(await p.locator('.mc-section').evaluateAll(x=>x.map(e=>e.id)),['macro-fear','macro-world','macro-flow','macro-gold']);
   await p.locator('[data-range="1m"]').first().click();assert.match(await text(p,'#macro-fear'),/這 1 個月/);
-  await p.locator('[data-jump=macro-world]').click();await p.waitForTimeout(900);
+  await p.locator('[data-jump=macro-world]').first().click();await p.waitForTimeout(900);
   const top=await p.locator('#macro-world').evaluate(e=>e.getBoundingClientRect().top);assert.ok(top>60&&top<320,`top=${top}`);
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
 });

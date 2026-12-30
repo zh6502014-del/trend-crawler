@@ -128,3 +128,13 @@ test('zone boundaries match the VIX rule and the crypto source labels, and depen
   assert.ok(t.SECTIONS.find((s) => s.compare).extra.includes('tw_vol'));
   const gold = t.SECTIONS.find((s) => s.gold).ids; assert.equal(gold[2], 'gold_twd_qian');
 });
+
+test('the summary covers every group, flags warning zones, and gives a short-history market its own start date', () => {
+  const t = load(); const today = new Date(Date.now() - 86400000).toISOString().slice(0, 10); const ending = (v) => rows(v, new Date(Date.parse(today) - (v.length - 1) * 86400000).toISOString().slice(0, 10));
+  const s = t.summary({ vix: ending(Array(200).fill(17)), crypto_fng: ending(Array(200).fill(12)), idx_us: ending([...Array(199).fill(100), 110]), idx_tw: ending([100, 97, 95]), tw_turnover: ending([5000, 4000]), usdtwd: ending([...Array(199).fill(30), 33]) }, '6m');
+  assert.deepEqual([...s.say.map((x) => x[0])], ['fear', 'world', 'flow', 'gold']);
+  assert.match(s.say[1][2], /美國 \+10\.0%；台灣只有 .* 起的資料，−5\.0%/);
+  assert.deepEqual([...s.alert.map((a) => a.id)], ['crypto_fng']);
+  assert.equal(t.stateOf('tw_vol', undefined, '6m').text, '累積中');
+  assert.equal(t.summary({}, '6m').say.length, 0);
+});
