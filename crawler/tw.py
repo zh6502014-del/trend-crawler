@@ -440,10 +440,12 @@ def run_tw(store, today: dt.date | None = None) -> dict:
     hist = load_prices(store, today)
     # Revenue first: its feed only holds the latest month, so it must be kept even while there are too few prices to score.
     revdf, shares, _ = load_fundamentals()
-    from . import tw_revenue
+    from . import tw_interim, tw_revenue
+    feed = revdf
     revenue_history, stats["revenue_history"] = tw_revenue.load_history(store, revdf, today)
     if len(hist) < MIN_PRICE_DAYS:   # history was deleted on 2026-12-24 and is being rebuilt from open data
         print(f"  tw: {len(hist)} of {MIN_PRICE_DAYS} trading days collected, no board yet")
+        stats["interim"] = tw_interim.save(store, hist, revdf, shares)
         return {**stats, "status": "building", "days": len(hist), "fresh": False}
     px = price_frame(hist)
     as_of = px.attrs["as_of"]
@@ -462,6 +464,10 @@ def run_tw(store, today: dt.date | None = None) -> dict:
     scored = tw_inst.enrich(store, scored, hist)
     scored = add_confluence(scored)
     stats["main"] = int((scored["board"] == "tw_main").sum())
+    if stats["main"]:
+        tw_interim.clear(store)
+    else:   # enough prices, but revenue history is still too short for a main board
+        stats["interim"] = tw_interim.save(store, hist, feed, shares)
     now = dt.datetime.now(dt.timezone.utc).isoformat()
     store.upsert("tw_entities", [
         {"ticker": t, "name": r.get("name"), "sector": r.get("sector"),

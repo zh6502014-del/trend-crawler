@@ -360,6 +360,18 @@ task('U93','台股榜單重建期間仍可查個股圖','沒有榜單時出現�
   await p.locator('[data-market=us]').click();await settle(p);assert.ok(await p.locator('.board:visible').count());
 });
 
+task('U94','台股暫行榜','主榜空缺時顯示並標明暫行；點股票開圖；主榜恢復後不顯示',['切到台股','展開全部','點股票'],{},async(p)=>{
+  await p.evaluate(()=>{const d=new Date().toISOString().slice(0,10);window.__twb=__data.tw_latest_board;__data.tw_latest_board=[];
+    __data.tw_interim_board=Array.from({length:25},(_,i)=>({as_of:d,ticker:String(6400+i),name:i?'測試'+i:'<b>甲</b>',exchange:'TPEx',sector:'半導體業',ym:'11511',rank:i+1,score:90-i,price:50,mkt_cap:5e9,dollar_vol:3e7,rev_yoy:.8,rev_cum_yoy:.4,ret_20d:null,price_days:3}));});
+  await p.locator('#reload').click();await settle(p);await p.locator('[data-market=tw]').click();
+  const t=await text(p,'#tw-interim');assert.match(t,/暫行・未驗證/);assert.match(t,/2026 年 11 月/);assert.match(t,/<b>甲<\/b>/);assert.doesNotMatch(t,/近 20 日/);
+  assert.equal(await p.locator('.interim tbody tr').count(),20);await p.locator('#interim-more').click();assert.equal(await p.locator('.interim tbody tr').count(),25);
+  if(process.env.SHOT)for(const [n,w] of [['d',1280],['m',390]]){await p.setViewportSize({width:w,height:900});await p.evaluate(()=>scrollTo(0,0));await settle(p);await p.screenshot({path:`${process.env.SHOT}-${n}.png`});}
+  await p.locator('.interim [data-t="6401"]').click();assert.equal((await tvConfig(p)).symbol,'TPEX:6401');await p.keyboard.press('Escape');
+  await p.locator('[data-tab=twwatch]').click();assert.equal(await p.locator('#tw-interim:visible').count(),0);
+  await p.evaluate(()=>{__data.tw_latest_board=__twb;});await p.locator('#reload').click();await settle(p);await p.locator('[data-tab=tw]').click();assert.equal(await p.locator('#tw-interim:visible').count(),0);
+});
+
 task('U60','在榜天數與離榜原因','主榜顯示連續天數；觀察清單顯示離榜日，詳情說明原因；資料不同天時不顯示',['看主榜的在榜欄','開啟詳情','到觀察清單看離榜股票'],{width:1480},async(p,o)=>{
   const cell=(t)=>p.locator(rows,{hasText:t}).locator('[tabulator-field=tenure]').innerText();
   assert.equal(await cell('FINB'),'12 天');assert.equal(await cell('ROBT'),'≥ 49 天');assert.equal(await cell('MDTX'),'—');

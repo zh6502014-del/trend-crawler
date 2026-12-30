@@ -275,6 +275,11 @@
       try {
         state.tw = await pageAll((a, b) => sb.from('tw_latest_board').select('*').order('rank').range(a, b));
       } catch (e) { state.tw = []; state.loadErrors['台股榜單'] = e?.message || String(e); }
+      try {   // stand-in list while the Taiwan main board is rebuilt
+        const r = await sb.from('tw_interim_board').select('*').order('rank').limit(200);
+        if (r.error) throw r.error;
+        state.twInterim = (r.data || []).filter((x) => daysSince(x.as_of) <= 14);
+      } catch { state.twInterim = []; /* optional */ }
       const tenure = await Promise.allSettled([loadTenure(sb, 'board_tenure', rows), loadTenure(sb, 'tw_board_tenure', state.tw)]);
       try { const rows = await pageAll((a, b) => sb.from('tag_card').select('*').order('as_of').order('market').order('tag').range(a, b)); state.tagRecords = { us: rows.filter((r) => r.market === 'us'), tw: rows.filter((r) => r.market === 'tw') }; } catch { state.tagRecords = null; /* optional */ }
       tenure.forEach((r, i) => { if (r.status === 'rejected') state.loadErrors[i ? '台股在榜天數' : '美股在榜天數'] = r.reason?.message || String(r.reason); });
@@ -564,6 +569,9 @@
     $('#count').hidden = rep;
     const finder = tw && !(state.tw || []).length && !state.loadErrors['台股榜單'];
     $('#tw-finder').hidden = !finder;
+    const interim = tab === 'tw' && !state.loadErrors['台股榜單'] && !(state.tw || []).some((r) => r.board === 'tw_main') && (state.twInterim || []).length > 0;
+    $('#tw-interim').hidden = !interim;
+    if (interim) renderTwInterim();
     if (rep) {
       ['#filters-stock', '#filters-raise', '#views', '#quality', '#legend-stock', '#legend-raise', '#legend-tw', '#tbl-tw', '#filters-tw'].forEach((q) => { $(q).hidden = true; });
       if (macro) { $('#banner').hidden = true; $('#status').hidden = true; globalThis.Macro?.render($('#macro'), state.sb); return; }
@@ -1022,6 +1030,26 @@
   }
 
   // While the Taiwan board is being rebuilt there is no list to click, so offer a lookup by code or name.
+  function renderTwInterim() {
+    const host = $('#tw-interim');
+    const rows = state.twInterim, first = rows[0];
+    const list = state.interimAll ? rows : rows.slice(0, 20);
+    const mom = rows.some((r) => isNum(r.ret_20d));
+    const ym = String(first.ym || '').replace(/^(\d+)(\d{2})$/, (_, y, mo) => `${+y < 1911 ? +y + 1911 : y} 年 ${+mo} 月`);
+    host.innerHTML = `<h2>台股暫行榜 <span class="chip">暫行・未驗證</span></h2>
+      <p class="muted">只看營收成長：${esc(ym)}營收年增與今年累計年增，各占一半，兩項都要是正數。先用與主榜相同的股價、成交值、市值門檻篩過。${mom ? '近 20 日漲跌只供參考，不影響排名。' : '目前股價天數不足，看不出股價強弱。'}沒有回測過，也不計入成績單；正式主榜恢復後會自動撤下。</p>
+      <p class="chart-note">股價日期 ${esc(first.as_of)}・已累積 ${nf(first.price_days)} 個交易日・資料來源：證交所、櫃買中心開放資料</p>
+      <div class="interim-wrap"><table class="interim"><thead><tr><th scope="col">#</th><th scope="col">股票</th><th scope="col">當月年增</th><th scope="col">累計年增</th>${mom ? '<th scope="col">近 20 日</th>' : ''}<th scope="col" class="wide">日均成交值</th><th scope="col" class="wide">市值</th></tr></thead><tbody>${list.map((r) => `<tr>
+        <td>${nf(r.rank)}</td><td><button type="button" class="interim-name" data-t="${esc(r.ticker)}"><b>${esc(r.ticker)}</b> ${esc(r.name || '')}<span class="muted">${esc([EXCH[r.exchange], r.sector].filter(Boolean).join('・'))}</span></button></td>
+        <td>${spct(r.rev_yoy)}</td><td>${spct(r.rev_cum_yoy)}</td>${mom ? `<td class="${tone(r.ret_20d)}">${spct(r.ret_20d, 1)}</td>` : ''}<td class="wide">${twd(r.dollar_vol)}</td><td class="wide">${twd(r.mkt_cap)}</td></tr>`).join('')}</tbody></table></div>
+      ${rows.length > 20 ? `<button type="button" class="btn ghost" id="interim-more" aria-expanded="${!!state.interimAll}">${state.interimAll ? '只看前 20 名' : `顯示全部 ${rows.length} 檔`}</button>` : ''}`;
+    host.onclick = (e) => {
+      if (e.target.closest('#interim-more')) { state.interimAll = !state.interimAll; renderTwInterim(); $('#interim-more').focus(); return; }
+      const b = e.target.closest('[data-t]');
+      if (b) openTwChart(rows.find((r) => r.ticker === b.dataset.t));
+    };
+  }
+
   async function renderTwFinder() {
     const host = $('#tw-finder');
     if (host.dataset.on) return;

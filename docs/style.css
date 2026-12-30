@@ -372,6 +372,16 @@ select.field option { color: #131a2f; background: #fff; }
 .tw-finder { padding: 20px; margin-bottom: 16px; border-radius: var(--r-panel); }
 .tw-finder h2 { font-size: 18px; }
 .tw-finder input { width: 100%; max-width: 420px; margin-top: 12px; }
+.interim-wrap { overflow-x: auto; margin: 4px 0 12px; }
+.interim { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.interim th { font-size: 13px; font-weight: 500; color: var(--muted); }
+.interim th, .interim td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--hair); white-space: nowrap; }
+.interim :is(th, td):nth-child(2) { text-align: left; white-space: normal; }
+.interim :is(th, td):first-child { width: 36px; padding-left: 0; }
+.interim-name { background: none; border: 0; padding: 4px 0; min-height: 40px; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.interim-name:hover b { text-decoration: underline; }
+.interim-name .muted { display: block; font-size: 12.5px; }
+@media (max-width: 720px) { .interim .wide { display: none; } .interim th, .interim td { padding: 8px 6px; } }
 .find-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .chart-box.volume { height: 120px; margin-top: 8px; }
 .chart-note { font-size: 13px; color: var(--muted); padding: 10px 0; }
